@@ -79,3 +79,7 @@ The 3D view (Three.js) is in `src/view/`. Nothing there changes a rule, and no m
 - `smoke.ts`, `overlay3.ts`, `labels.ts`, `light.ts`: smoke, tool shading, names, sun and sky.
 - `kit3.ts`, `batch.ts`, `simplify.ts`, `noise.ts`: the building kit and helpers.
 - `viewer.ts`, `viewer.html`: a page for looking at models one by one while making them (`/viewer.html?show=locos`, or `cars`, `industry`, `stations`, `town`, `trees`). Not in the game.
+
+## Licence
+
+[MIT](LICENSE): you may copy, change and share this game, as long as you keep the copyright notice. Three.js has its own notice in [THIRD-PARTY.md](THIRD-PARTY.md).
