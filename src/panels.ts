@@ -22,6 +22,8 @@ import {
 import { STATION_TYPES, checkUpgrade, stationPrice, stationRefund } from './stations';
 import { MAX_PLATFORMS } from './lanes';
 import { planDouble } from './track';
+import { cargoIcon } from './icons';
+import type { Place, Source, Supply, Want } from './needs';
 import { INDUSTRY_SIZE_NAMES, TOWN_SIZES, industriesOf } from './towns';
 import { SHOP_PRICE, TRAFFIC_NAMES, TRAFFIC_TEXT, type Priority, type RouteStop, type Traffic, type Train, type TrainSystem } from './trains';
 import { LEVELS, priced } from './rates';
@@ -68,6 +70,8 @@ export interface PanelApi {
   news: Newsroom;
   guide(): boolean;
   setGuide(on: boolean): void;
+  /** Opens the manual, at the page about a window. */
+  help(window?: string): void;
   volume(): number;
   /** How hard the computer works. */
   power(): Power;
@@ -96,6 +100,13 @@ export interface PanelApi {
   removeStation(st: Station): string | null;
   follow(t: Train | null): void;
   centreOn(x: number, y: number): void;
+  /** What a town or an industry has and wants. */
+  town(c: City): Place;
+  industry(i: Industry): Place;
+  sources(c: City, wants: CargoId[]): Source[];
+  /** Shows one cargo on the map, or all again. */
+  focusCargo(c: CargoId): void;
+  focused(): CargoId | null;
   /** Tells the game which train or station the window is about, for highlighting. */
   select(sel: { train?: Train; station?: Station } | null): void;
 }
@@ -115,6 +126,7 @@ type View =
   | { kind: 'news' }
   | { kind: 'industry'; ind: Industry }
   | { kind: 'industries' }
+  | { kind: 'town'; c: City }
   | { kind: 'over' }
   | null;
 
@@ -202,6 +214,12 @@ export class Panels {
 
   constructor(readonly api: PanelApi) {
     document.getElementById('wclose')!.addEventListener('click', () => this.close());
+    document.getElementById('whelp')!.addEventListener('click', () => this.api.help(this.view?.kind));
+    // A cargo's picture in any window shows that cargo on the map. On the press, since rows are redrawn as time runs.
+    this.body.addEventListener('pointerdown', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-cargo]');
+      if (el && e.button === 0) this.api.focusCargo(el.dataset.cargo as CargoId);
+    });
   }
 
   get isOpen(): boolean {
@@ -781,6 +799,68 @@ export class Panels {
     }, 'change');
   }
 
+  // ---------- towns ----------
+
+  private cargoCell(c: CargoId): string {
+    return `<button class="cargo${this.api.focused() === c ? ' on' : ''}" data-cargo="${c}" title="Show who has and who wants ${CARGO[c].name.toLowerCase()} on the map">${cargoIcon(c)}${CARGO[c].name}</button>`;
+  }
+  private stockCell(s: Supply): string {
+    return s.waiting === null
+      ? '<span class="dim">none yet</span>'
+      : `<span class="gauge" title="${s.waiting.toFixed(1)} of ${s.cap} loads"><i style="width:${Math.min(100, (s.waiting / Math.max(1, s.cap)) * 100)}%"></i></span> <b>${s.waiting.toFixed(1)}</b> <span class="dim">of ${s.cap}</span>`;
+  }
+  private wantCell(w: Want): string {
+    if (w.met) return `<span class="ok">✓ supplied</span> <span class="dim">last ${this.api.dateOf(w.last!)}</span>`;
+    return `<span class="warn">wanted</span>${w.last === null ? '' : ` <span class="dim">last ${this.api.dateOf(w.last)}</span>`}`;
+  }
+
+  showTown(c: City): void {
+    this.view = { kind: 'town', c };
+    this.api.select(null);
+    this.open(c.name, '<div class="town"></div>');
+    this.renderTown(c);
+  }
+
+  private renderTown(c: City): void {
+    const box = this.body.querySelector<HTMLElement>('.town');
+    if (!box) return;
+    const { economy, world } = this.api;
+    const p = this.api.town(c);
+    const size = TOWN_SIZES[c.size];
+    const cs = economy.cityStats.get(c.name)!;
+    const near = new Map(this.api.sources(c, p.wants.map((w) => w.cargo)).map((s) => [s.cargo, s]));
+    const st = world.stations.find((s) => ownerOf(s) === 0 && s.town === c.name);
+    const plants = industriesOf(world, c);
+    const next = Number.isFinite(size.growTo);
+    const html = `<p>${size.name}. ${
+      next ? `<span class="gauge wide"><i style="width:${Math.min(100, (cs.growth / size.growTo) * 100)}%"></i></span> <b>${Math.floor(cs.growth)}</b> of ${size.growTo} carloads to become a ${TOWN_SIZES[(c.size + 1) as 1 | 2 | 3].name.toLowerCase()}` : 'It is as big as a town can get.'
+    }</p>
+      <h3>Has</h3>
+      ${p.supplies.length ? `<table class="trains needs"><tr><th>Cargo</th><th>Waiting for you</th><th>A month</th></tr>${p.supplies.map((s) => `<tr><td>${this.cargoCell(s.cargo)}</td><td>${this.stockCell(s)}</td><td class="num">${s.rate.toFixed(1)}</td></tr>`).join('')}</table>` : '<p class="dim">Nothing yet: villages send no passengers or mail.</p>'}
+      <h3>Wants</h3>
+      <table class="trains needs"><tr><th>Cargo</th><th></th><th title="What a carload pays today">Pays</th></tr>${p.wants
+        .map((w) => {
+          const s = near.get(w.cargo);
+          const from = s ? `<a href="#" data-src="${s.x},${s.y}">${esc(s.name)}, ${Math.round(s.km)} km</a>` : CARGO[w.cargo].byDistance ? '<span class="dim">any other town</span>' : '<span class="dim">nobody makes it</span>';
+          return `<tr><td>${this.cargoCell(w.cargo)}</td><td>${this.wantCell(w)}<br><span class="dim">from</span> ${from}</td><td class="num">${money(economy.priceNow(w.cargo))}${CARGO[w.cargo].byDistance ? '/km' : ''}</td></tr>`;
+        })
+        .join('')}</table>
+      ${plants.length ? `<h3>Its industries</h3><p>${plants.map((i) => {
+        const { produces, consumes } = INDUSTRY[i.kind];
+        return `<a href="#" class="works" data-ind="${i.id}">${esc(i.name)}: ${consumes.length ? `${consumes.map((k) => cargoIcon(k)).join('')} → ` : ''}${produces ? cargoIcon(produces) : 'used up'}</a>`;
+      }).join('')}</p>` : ''}
+      <div class="btnrow">${st ? `<button class="primary" data-st="${st.id}">Your ${STATION_TYPES[st.kind].name.toLowerCase()} here</button>` : '<span class="dim">You have no depot here. Press S, then click in or beside the town to build one.</span>'}</div>`;
+    if (box.dataset.html === html) return;
+    box.dataset.html = html;
+    box.innerHTML = html;
+    this.on('[data-src]', (el) => {
+      const [x, y] = el.dataset.src!.split(',').map(Number);
+      this.api.centreOn(x - 0.5, y - 0.5);
+    });
+    this.on('[data-ind]', (el) => this.showIndustry(world.industries[Number(el.dataset.ind) - 1]));
+    this.on('[data-st]', (el) => this.showStation(world.stationById(Number(el.dataset.st))!));
+  }
+
   // ---------- industries ----------
 
   private ownerText(ind: Industry): string {
@@ -793,6 +873,7 @@ export class Panels {
     this.api.select(null);
     const { economy } = this.api;
     const info = INDUSTRY[ind.kind];
+    const place = this.api.industry(ind);
     const trade = economy.industryTrade.get(ind.id) ?? { year: 0, last: 0 };
     const price = industryPrice(ind, economy);
     const pct = Math.round(OWNER_SHARE * 100);
@@ -800,8 +881,8 @@ export class Panels {
       ind.name,
       `<p>A ${INDUSTRY_SIZE_NAMES[ind.level].toLowerCase()} ${info.name.toLowerCase()}${ind.town ? ` in <b>${esc(ind.town)}</b>, served by the depot there` : ', served by an annex beside it'}.</p>
        <table class="kv">
-         ${info.consumes.length ? `<tr><th>Needs</th><td>${info.consumes.map((c) => CARGO[c].name).join(' or ')}</td></tr>` : ''}
-         ${info.produces ? `<tr><th>Makes</th><td>${CARGO[info.produces].name}, ${economy.monthlyOutput(ind).toFixed(1)} loads a month</td></tr>` : ''}
+         ${place.wants.map((w) => `<tr><th>Wants</th><td>${this.cargoCell(w.cargo)} ${this.wantCell(w)}</td></tr>`).join('')}
+         ${place.supplies.map((s) => `<tr><th>Makes</th><td>${this.cargoCell(s.cargo)} ${s.rate.toFixed(1)} loads a month</td></tr><tr><th>Waiting for you</th><td>${this.stockCell(s)}</td></tr>`).join('')}
          <tr><th>Owner</th><td>${this.ownerText(ind)}</td></tr>
          <tr><th>Carloads in and out</th><td>paid ${money(trade.year)} this year, ${money(trade.last)} last year</td></tr>
          <tr><th>Owner’s share</th><td>${pct}%: ${money(trade.year * OWNER_SHARE)} this year, ${money(trade.last * OWNER_SHARE)} last year</td></tr>
@@ -986,14 +1067,14 @@ export class Panels {
       const news = economy.demand[c] * economy.climate;
       const pct = Math.round(level * news * 100);
       return `<tr title="${news === 1 ? 'No news moves it now' : `The news: ${news > 1 ? '+' : '−'}${Math.round(Math.abs(news - 1) * 100)}%`}. Deliveries: ${level > 0.995 ? 'full price' : `−${Math.round((1 - level) * 100)}%`}.">
-        <td><span class="cg"><span class="dot" style="background:${CARGO_COLOR[c]}"></span>${info.name}</span></td>
+        <td>${this.cargoCell(c)}</td>
         <td class="num">${money(economy.priceNow(c))}${info.byDistance ? '/km' : ''}</td>
         <td class="num ${pct < 90 ? 'warn' : ''}">${pct}%</td>
         <td>${sparkline([...economy.priceHistory[c], level], CARGO_COLOR[c])}</td>
         <td class="num">${Math.round(economy.hauled[c])} <span class="dim">(${Math.round(economy.hauledLast[c])})</span></td></tr>`;
     }).join('');
     const html = `<table class="trains goods"><tr><th>Cargo</th><th>Today</th><th title="Share of the normal price">%</th><th>Last 2 years</th><th title="Loads you delivered this year (last year)">Hauled</th></tr>${rows}</table>
-      <p class="dim">Hauled: loads you delivered this year (last year in brackets). Passengers and mail pay per km of distance, times a speed factor and the station bonuses. Freight pays a price per load wherever it goes. Every load delivered lowers its price a little (freight 0.5%, passengers and mail 0.1%, never below 40%), and it recovers by itself over a couple of months.</p>`;
+      <p class="dim">Click a cargo to see on the map who has it and who wants it. Hauled: loads you delivered this year (last year in brackets). Passengers and mail pay per km of distance, times a speed factor and the station bonuses. Freight pays a price per load wherever it goes. Every load delivered lowers its price a little (freight 0.5%, passengers and mail 0.1%, never below 40%), and it recovers by itself over a couple of months.</p>`;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
 
@@ -1013,6 +1094,8 @@ export class Panels {
       this.renderStations();
     } else if (v.kind === 'list') {
       this.renderList();
+    } else if (v.kind === 'town') {
+      this.renderTown(v.c);
     } else if (v.kind === 'station') {
       const el = this.body.querySelector<HTMLElement>('[data-waiting]');
       if (el) {

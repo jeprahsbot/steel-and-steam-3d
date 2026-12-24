@@ -10,6 +10,7 @@ import { BLOCK, Ground } from './ground';
 import { Heights } from './heights';
 import { lin, modelMaterial } from './kit3';
 import { Labels } from './labels';
+import { Tags } from './tags';
 import { SKY, SUN_DIR, makeRenderer, makeSun, skyReflection } from './light';
 import { Overlay3 } from './overlay3';
 import { Scenery, eraOf } from './scenery';
@@ -32,6 +33,8 @@ export interface ViewHooks {
   /** The colour of a railroad (rivals only). */
   color: (owner: number) => string | undefined;
   insets: () => { top: number; bottom: number };
+  /** How much of the left side the open window covers. */
+  windowWidth: () => number;
   home: string;
 }
 
@@ -43,6 +46,7 @@ export class View {
   readonly scenery: Scenery;
   readonly overlay: Overlay3;
   readonly labels: Labels;
+  readonly tags = new Tags();
   readonly trains: Trains3;
   readonly smoke = new Smoke();
   readonly scene = new THREE.Scene();
@@ -98,7 +102,7 @@ export class View {
     this.overlay = new Overlay3(this.heights);
     this.trains = new Trains3(world, this.heights, this.material, this.smoke);
     this.labels = new Labels(world.cities, hooks.home);
-    host.append(this.labels.box);
+    host.append(this.tags.box, this.labels.box, this.tags.pinBox);
     for (const l of this.labels.cities) {
       const c = l.city!;
       l.x = c.x + 0.5;
@@ -650,7 +654,9 @@ export class View {
     this.overlay.flush();
     this.light();
     this.renderer.render(this.scene, this.camera);
-    this.labels.layout((x, y, z) => this.project(x, y, z), this.width, this.height, this.zoom);
+    const project = (x: number, y: number, z: number): [number, number, boolean] => this.project(x, y, z);
+    const names = this.labels.layout(project, this.width, this.height, this.zoom);
+    this.tags.layout(project, (x, z) => Math.max(0, this.heights.trackY(x, z)), this.width, this.height, this.zoom, { left: this.hooks.windowWidth(), ...this.bars }, names);
   }
 
   /** Lamps on the signal bridges: red over a track a train stands on, else green. */

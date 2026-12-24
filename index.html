@@ -32,9 +32,10 @@
       <button id="companybtn" title="Your railroad: net worth, shares, bonds and the Finance report (C)">Company</button>
       <button id="rivalsbtn" title="Every railroad: worth, profit, shares, takeovers (R)">Rivals</button>
       <button id="goodsbtn" title="Prices of every cargo (G)">Goods</button>
+      <button id="cargobtn" title="Cargo tags on the map: what each place has and wants (K)">Cargo</button>
       <button id="newsbtn" title="News and patents (N)">News</button>
       <button id="menubtn" title="The game: settings (M)">Menu</button>
-      <button id="helpbtn" title="Help and prices (H)">?</button>
+      <button id="helpbtn" title="The manual: how to play (H)">Help</button>
     </header>
 
     <nav id="zoombar" aria-label="Zoom">
@@ -63,54 +64,18 @@
     </div>
 
     <aside id="window" hidden>
-      <div class="wtitle"><span id="wtitle"></span><button id="wclose" title="Close (Esc)">×</button></div>
+      <div class="wtitle"><span id="wtitle"></span><button id="whelp" title="What is this? Opens the manual">?</button><button id="wclose" title="Close (Esc)">×</button></div>
       <div id="wbody"></div>
     </aside>
 
-    <aside id="help" class="hidden">
-      <h2>How to play</h2>
-      <ul>
-        <li><b>Scroll:</b> two fingers on the trackpad (or the mouse wheel) in any mode, arrow keys, or drag with the right mouse button (left button in Look mode).</li>
-        <li><b>Zoom:</b> pinch on the trackpad, Ctrl + mouse wheel, or keys 1–5. You build at zoom 3 (Detail) or closer.</li>
-        <li><b>Lay track (T):</b> click a square to start, then click where to go. The line keeps going from where it ended. Or press, drag and let go. Click the end again, right-click or press Esc to stop; <b>Z</b> takes back the last piece for a full refund. On double or triple track, the track your new line will join is lit in blue. The planned line shows the top speed trains will reach on it: green at full speed, yellow where a bend slows them, orange where they crawl (a sharp bend or a steep grade).</li>
-        <li><b>Double track (A):</b> press on your line, drag along it and let go to lay one more track beside it (60% of the first track's price), up to three. Trains then run both ways at once, each on its own track. Click a straight stretch of double track for a <b>crossover</b> (<span data-price="crossover">$5,000</span>), where trains can change track. A branch off a straight stretch of double track joins only the track on its own side; to reach it from the other track, put a crossover before the junction (or start at a station, where trains pick their track). Single track laid on from the end of a double line carries on just one track: point at the one you want and it lights up. The others end at buffer stops. Double the new stretch later and both tracks run on. On a station square it lays another platform track, up to the station's limit.</li>
-        <li><b>Industries in the way:</b> run track or a station through one and it is rebuilt nearby for a fee (small <span data-price="small">$10,000</span>, medium <span data-price="medium">$20,000</span>, large <span data-price="large">$40,000</span>), shown in the price before you build.</li>
-        <li><b>Your railroad</b> starts with a free terminal (all six platform tracks laid) on a little double track in your home town.</li>
-        <li><b>Winning:</b> the game is scored in its last year: your net worth plus your goals, multiplied for a harder level and more rivals. Buying out every rival wins at once. The Company window (C) shows your goals and your score so far. You can play on after the end.</li>
-        <li><b>Station (S):</b> click your track in or right beside a town to build its <b>depot</b> (<span data-price="depot">$50,000</span>): it serves the whole town and its industries. Next to a mine, farm, camp or well out in the country it builds an <b>annex</b> (<span data-price="annex">$25,000</span>) for that one industry. The shaded squares show what it serves. One depot per town. You can build it before the line gets there: it comes with a short piece of track to lay your line to.</li>
-        <li><b>Upgrades:</b> click a depot and upgrade it to a <b>station</b> (<span data-price="station">$100,000</span>: mail and passengers +25%, quicker loading and car changes) and then a <b>terminal</b> (<span data-price="terminal">$150,000</span>: passengers +25% more, quicker still). The bonus counts at both ends of a trip. Each upgrade also lays one more platform track: a depot takes up to 2, a station 4, a terminal 6, in pairs with a platform between each pair.</li>
-        <li><b>Buy a train:</b> in Look mode click a station, then "Buy a train here". Pick an engine, cars and at least two stops.</li>
-        <li><b>Trains:</b> click a train to see it and change its route (up to 8 stops, with the cars to leave each stop with). <b>L</b> lists all trains. Engines are built for passengers, freight or both: a passenger engine pulls fewer freight cars, a freight engine runs slower with passengers. Upkeep rises every year an engine gets older.</li>
-        <li><b>Company (C):</b> net worth, share price and the Finance report (income and costs by kind, this year and last). Sell your own shares for quick cash (the price dips, then recovers), or buy them back. Bonds are an extra you can switch on when you start a game: borrow $500,000 at a time.</li>
-        <li><b>Wait for full:</b> a train at a full-load stop shows how full it is and about how many days it still needs. A small farm or mine makes only a few carloads a month, so give it fewer cars. If nothing there fills its cars, the train is flagged as a problem.</li>
-        <li><b>Rivals (R):</b> up to three rival railroads, run by tycoons of the age, start far away and spread toward you. Their track is tinted in their colour and you can't build across it. A town served by two railroads splits its passengers and mail; the first to link two towns wins the bonus. Buy and sell their shares in the Rivals window; once none of a railroad's shares are left with the public, it can be bought out for twice the share price per share the buyer lacks. They can do the same to you (not in the first five years): keep enough of your own shares.</li>
-        <li><b>Industries (I):</b> click a mine, farm or plant to see its traffic and bid for it. Its owner earns a fifth of the pay on every carload it sends or receives, whoever hauls it. Rivals bid too, and may go after one you serve. You can also build a new plant in a town from its depot's window, if the town has a free lot (a town 1, a city 2, a metropolis 4).</li>
-        <li><b>News and patents (N):</b> the paper brings booms, busts, price rises and falls, and new engines. Now and then a patent is auctioned, and the clock stops while you bid against the rivals. The winner has its benefit alone for ten years, then everyone gets it. Hover a cargo's price in the Goods report to see what moves it.</li>
-        <li><b>Engines:</b> new models go on sale over the years, from early steam through streamlined steam, diesels and electrics up to 300 km/h; a headline tells you when. Each model stays on sale for about 40 years.</li>
-        <li><b>Train helpers:</b> the <b>⚠</b> button by Trains shows how many trains need you (stuck, a broken route, losing money, or earning nothing); click it to go to each in turn. In a train's window, <b>Buy another like it</b> copies its engine, cars and route. The train list sorts by problems, earnings or age. The train window can change its engine for the fastest on sale, at its next stop; the train list can do that by itself once engines reach an age you choose. Give trains a <b>group</b> name (such as Coal line) and the list can give them all new engines or a new priority at once. The Stations tab shows where cargo is piling up. Keys <b>[ ]</b> step through your trains and <b>{ }</b> through your stations.</li>
-        <li><b>Priority:</b> High, Normal or Low. Where trains want the same track, the higher priority goes first.</li>
-        <li><b>Traffic (Menu, M):</b> on <b>Easy</b>, trains go round each other where they can; where they can't, they pass through each other and the lower-priority train slows right down until they are clear. On <b>Medium</b> a train waits about a week for a clear line first. On <b>Hard</b> trains never pass through each other: each waits at a station until the line to the next station is clear, so on a single line they meet and pass at stations. Trains never crash. On every setting double track is quickest: trains run both ways at full speed.</li>
-        <li><b>Earning money:</b> towns send passengers and mail; mines, farms, camps and wells send their goods. Build a depot or annex there, and buy cars for that cargo (one load per car). A train is paid when it unloads at a station that wants the cargo. Passengers and mail pay by distance and speed. Freight pays its market price whatever the distance, so short hauls are fine; it loses value if slow, and each load delivered lowers its price a little for a while (<b>G</b> shows the Goods report). Time counts from when cargo appears at the station, so don't leave it waiting. Hover a town to see what it sends, what it wants and where to find it.</li>
-        <li><b>Cargo chains:</b> coal → steel mill → steel → factory → goods → towns; grain and livestock → food plant → food → towns; wood → paper mill → paper → towns; oil → refinery → fuel → towns. A plant only makes what it is fed.</li>
-        <li><b>At each stop</b> choose <b>Stop</b> (unload, load what is waiting, leave), <b>Wait for full</b> (stay until every car is full; only where all its cars' cargo is made) or <b>Pass through</b> (go straight through without stopping, to steer the train along a line).</li>
-        <li><b>Growth:</b> towns come as villages (no passengers or mail), towns, cities and metropolises. Every carload delivered to a town helps it grow to the next size; every load picked up from a mine or farm (or delivered to a plant) helps that industry grow. A place you served and then left without trains for six months starts to fall back, and after two years it shrinks. The first passengers between two towns earn a bonus. Watch each train's profit in the train list.</li>
-        <li><b>Extras,</b> chosen when you start a game: <b>Wooden trestles</b> cost a third of a stone bridge, but a spring flood can take one, with any train on it. <b>Breakdowns:</b> trains stop on the line for a few days now and then, more often the longer since their last service; add a maintenance shop to a depot and every train that calls is serviced. <b>Heritage steam:</b> from 1986 passengers pay two and a half times the fare behind a steam engine, and rebuilt ones are on sale again.</li>
-        <li><b>Sound (V):</b> V turns it off and on; the volume is in the Menu. Zoom in close to hear the engines work.</li>
-        <li><b>Battery (Menu, M):</b> Picture and battery sets how hard the computer works. Cool lasts longest. Pausing the game saves the most.</li>
-        <li><b>Saving (Menu, M):</b> save by name, or to a file to keep or take to another computer. The game also saves itself four times a year and when you close it. A loaded game starts paused: press Space.</li>
-        <li><b>Remove (D):</b> click a square to pull up its track (30% refund), one track at a time on double track. On a station square it removes the station first.</li>
-        <li><b>U</b> over/tunnel for mountains, <b>B</b> wooden/stone bridges (with the Wooden trestles extra), <b>Space</b> or <b>P</b> pause.</li>
-      </ul>
-      <h2>Prices per square (about 2.8 km)</h2>
-      <table id="prices"></table>
-      <p class="note">Diagonals cost ×1.4. Climbing onto hills or mountains halves a train's speed; 90° curves slow it too. Tunnels stay level.</p>
-    </aside>
+    <div id="manual" hidden></div>
 
     <footer id="statusbar">
       <div id="hoverinfo">&nbsp;</div>
       <div id="planinfo">&nbsp;</div>
     </footer>
 
+    <button id="focusbar" title="Show every cargo again (K)" hidden></button>
     <div id="costtag" hidden></div>
     <div id="toasts"></div>
     <aside id="guide" hidden></aside>

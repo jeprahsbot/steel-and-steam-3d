@@ -1,7 +1,7 @@
 // Names of towns and stations: page elements floating over the map, so they stay sharp.
 import type { City, Station } from '../world';
 
-export interface Label { el: HTMLDivElement; x: number; y: number; z: number; w: number; h: number; shown: boolean; rank: number; city?: City; st?: Station; under: boolean }
+export interface Label { el: HTMLDivElement; x: number; y: number; z: number; w: number; h: number; sx: number; sy: number; shown: boolean; rank: number; city?: City; st?: Station; under: boolean }
 
 export class Labels {
   readonly box = document.createElement('div');
@@ -21,7 +21,7 @@ export class Labels {
     el.textContent = text;
     el.style.visibility = 'hidden';
     this.box.append(el);
-    return { el, x: 0, y: 0, z: 0, w: 0, h: 0, shown: false };
+    return { el, x: 0, y: 0, z: 0, w: 0, h: 0, sx: 0, sy: 0, shown: false };
   }
   station(st: Station, color: string): Label {
     let l = this.stations.get(st.id);
@@ -42,7 +42,7 @@ export class Labels {
   }
 
   /** Puts every name where its place is on screen; where two would touch, the bigger town's stays. */
-  layout(project: (x: number, y: number, z: number) => [number, number, boolean], w: number, h: number, zoom: number): void {
+  layout(project: (x: number, y: number, z: number) => [number, number, boolean], w: number, h: number, zoom: number): [number, number, number, number][] {
     const taken: [number, number, number, number][] = [];
     const all = [...this.cities, ...this.stations.values()].sort((a, b) => b.rank - a.rank);
     for (const l of all) {
@@ -70,6 +70,7 @@ export class Labels {
       }
       if (show) {
         taken.push([x, y, l.w, l.h]);
+        [l.sx, l.sy] = [x, y];
         l.el.style.transform = `translate(${x}px,${y}px)`;
       }
       if (show !== l.shown) {
@@ -77,5 +78,6 @@ export class Labels {
         l.el.style.visibility = show ? 'visible' : 'hidden';
       }
     }
+    return taken;
   }
 }

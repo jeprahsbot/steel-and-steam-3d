@@ -45,6 +45,7 @@ export function showTitle(world: World, act: ShellActions, onQuickStart: () => v
       <button class="${last ? '' : 'primary'}" data-quick>Quick start<small>Baltimore, 1830, two rivals, the easiest level</small></button>
       <button data-new>New game…<small>Choose your town, years, level and rivals</small></button>
       <button data-load>Load a game…<small>${saves.length ? `${saves.length} saved` : 'From a file'}</small></button>
+      <button data-manual="first">How to play<small>The manual: start here if you are new</small></button>
       <button data-fame>Hall of fame<small>Your best railroads</small></button>
     </div><p class="err"></p>`);
   const el = root();

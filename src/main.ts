@@ -5,7 +5,7 @@ import { KM_PER_TILE, tilesToKm } from './units';
 import './style.css';
 import { setOwnerColors } from './art';
 import { MAX_ZOOM, View } from './view/view';
-import { CARGO, INDUSTRY, type CargoId, type IndustryKind } from './cargo';
+import { CARGO, CARGO_IDS, INDUSTRY, type CargoId, type IndustryKind } from './cargo';
 import { Economy } from './economy';
 import { SECONDS_PER_DAY, SPEEDS, formatDate, monthIndex, yearFraction, yearOf } from './clock';
 import { BOND_SIZE, Company, type CostLine, type IncomeLine } from './finance';
@@ -22,10 +22,14 @@ import { CROSSOVER_COST, MAX_OPEN_WATER_SPAN, stepSpeeds, buildDouble, buildPlan
 import { SHOP_PRICE, TRAFFIC_NAMES, TrainSystem, type Priority, type RouteStop, type Traffic, type Train } from './trains';
 import { LEVELS, priced, resetRates } from './rates';
 import { checkGoals, finalScore, goalProgress, goalText, makeGoals, type Goal, type GoalContext } from './goals';
+import { Needs, plantKey, townKey } from './needs';
+import { cargoIcon } from './icons';
 import { addFame, closeShell, shellOpen, showEnd, showTitle } from './newgame';
 import { findPath } from './pathfind';
 import { HERITAGE_PAY, HERITAGE_YEAR, floods, isHeritage } from './hazards';
 import { guideWanted, setGuide, updateGuide } from './guide';
+import { Manual } from './manual';
+import { PAGE_FOR } from './manual-pages';
 import { Power } from './view/power';
 import { getVolume, play, setVolume, wakeSound } from './sound';
 import { BUILD_PRICE, OWNER_SHARE, buildIndustry, industryPrice, yearlyShare } from './property';
@@ -99,6 +103,9 @@ async function main(): Promise<void> {
   }
   // Patents and news; it also sets what each railroad pays and earns (rates.ts).
   const news = new Newsroom(settings, economy, parseInt(gameId, 36));
+  // What each place has and wants, for the tags on the map.
+  const needs = new Needs(world, economy);
+  if (saved?.extra.came) needs.fromSave(saved.extra.came as ReturnType<Needs['toSave']>);
   if (saved?.extra.news) news.fromSave(saved.extra.news as ReturnType<Newsroom['toSave']>);
 
   // ---------- the 3D view ----------
@@ -109,6 +116,10 @@ async function main(): Promise<void> {
     color: (id) => rivals.find((r) => r.id === id)?.tycoon.color,
     insets,
     home: homeName,
+    windowWidth: () => {
+      const w = document.getElementById('window')!;
+      return w.hidden || w.classList.contains('wide') ? 0 : w.offsetWidth + 10;
+    },
   }, document.getElementById('game')!);
   const { overlay } = view;
 
@@ -159,6 +170,7 @@ async function main(): Promise<void> {
     showCompany: () => panels.showCompany(),
     showCompetition: () => panels.showCompetition(),
     showMenu: () => panels.showMenu(),
+    showHelp: () => manual.open('home'),
     showNews: () => panels.showNews(),
   });
   const power = new Power((l) => view.setLook(l.sharp, l.shadow));
@@ -341,6 +353,12 @@ async function main(): Promise<void> {
     applyCam();
   }
 
+  function openTown(c: City): void {
+    panels.showTown(c);
+    updateTags();
+    clearOfWindow(c.x + 0.5, c.y + 0.5);
+  }
+
   function lookClick(sx: number, sy: number): void {
     const t = trainAtScreen(sx, sy);
     if (t && t.owner !== 0) {
@@ -364,11 +382,28 @@ async function main(): Promise<void> {
       clearOfWindow(st.x + 0.5, st.y + 0.5);
       return;
     }
+    // A tag or a town's name next: they lie over the map, but never in the way of a train or station.
+    const key = view.tags.hit(sx, sy);
+    const name = view.labels.cities.find((l) => l.shown && sx >= l.sx && sx < l.sx + l.w && sy >= l.sy && sy < l.sy + l.h);
+    const tagged = key?.startsWith('t:') ? world.cityByName(key.slice(2)) : name?.city;
+    if (tagged) {
+      openTown(tagged);
+      return;
+    }
+    if (key) {
+      const i = world.industries[Number(key.slice(2)) - 1];
+      panels.showIndustry(i);
+      clearOfWindow(i.x + 1, i.y + 1);
+      return;
+    }
     const ind = world.inBounds(tile.x, tile.y) ? world.industryAt(tile.x, tile.y) : undefined;
     if (ind) {
       panels.showIndustry(ind);
       clearOfWindow(ind.x + 1, ind.y + 1);
+      return;
     }
+    const town = world.inBounds(tile.x, tile.y) && world.t(tile.x, tile.y) === T.Town ? world.nearestCity(tile.x, tile.y, 8) : null;
+    if (town) openTown(town);
   }
 
   /** Tells a plan which track was picked where it starts from, or runs into, the end of a double line. */
@@ -898,7 +933,7 @@ async function main(): Promise<void> {
       cash: state.cash,
       spent: state.spent,
       view: { x: iso(view.goal.x, view.goal.z)[0], y: iso(view.goal.x, view.goal.z)[1], zoom: state.zoom },
-      extra: { warned: [...warned], goals, scored, autoYears, news: news.toSave(), view3d: { x: view.goal.x, y: view.goal.z } },
+      extra: { warned: [...warned], goals, scored, autoYears, news: news.toSave(), came: needs.toSave(), view3d: { x: view.goal.x, y: view.goal.z } },
     };
   }
 
@@ -1032,6 +1067,7 @@ async function main(): Promise<void> {
     goals: () => goals.map((goal) => ({ goal, progress: goalProgress(goal, goalCtx) })),
     guide: guideWanted,
     setGuide,
+    help: (w) => manual.open(w ? PAGE_FOR[w] : 'home'),
     volume: getVolume,
     power: () => power,
     setVolume: (v: number) => {
@@ -1124,6 +1160,11 @@ async function main(): Promise<void> {
       if (t && state.zoom < 2) setZoom(2);
     },
     centreOn: (x: number, y: number) => centreOn(x + 0.5, y + 0.5),
+    town: (c: City) => needs.town(c, trains.day, calledAt()),
+    industry: (i: Industry) => needs.industry(i, trains.day, calledAt()),
+    sources: (c: City, wants: CargoId[]) => needs.sources(c, wants),
+    focusCargo,
+    focused: () => view.tags.focus,
     select: (sel) => {
       state.selTrain = sel?.train ?? null;
       state.selStation = sel?.station ?? null;
@@ -1324,7 +1365,7 @@ async function main(): Promise<void> {
       ui.planInfo(
         hovered
           ? `Click <b>${hovered.name}</b> to see it and buy trains.`
-          : 'Look mode: drag or two-finger scroll to move, pinch to zoom, click a station, train or industry. <b>Space</b> pause, <b>T</b> track, <b>S</b> station, <b>H</b> help.',
+          : 'Look mode: drag or two-finger scroll to move, pinch to zoom, click a station, train or industry. <b>Space</b> pause, <b>T</b> track, <b>S</b> station, <b>H</b> manual.',
       );
     } else if (!canBuildHere()) {
       ui.planInfo('<span class="warn">Zoom in to Detail (3) to build: click the map or press 3.</span>');
@@ -1584,6 +1625,9 @@ async function main(): Promise<void> {
       case 'l':
         panels.showList();
         break;
+      case 'k':
+        toggleTags();
+        break;
       case 'g':
         panels.showGoods();
         break;
@@ -1615,7 +1659,7 @@ async function main(): Promise<void> {
         break;
       case 'h':
       case '?':
-        ui.toggleHelp();
+        manual.open('home');
         break;
       case '1':
       case '2':
@@ -1650,6 +1694,11 @@ async function main(): Promise<void> {
     if (!economy.events.length) return;
     const redraw: Tile[] = [];
     for (const e of economy.events) {
+      if (e.type === 'pay') {
+        const st = world.stationAt(e.at.x, e.at.y);
+        const cargo = CARGO_IDS.find((c) => CARGO[c].name === e.text);
+        if (st && cargo) needs.note(st, cargo, trains.day);
+      }
       if (e.type === 'pay' && e.owner) {
         const r = rivalById(e.owner);
         if (r) {
@@ -1689,6 +1738,46 @@ async function main(): Promise<void> {
     }
   }
 
+  // ---------- the manual ----------
+  /** What the manual's buttons do. */
+  const SHOW: Record<string, () => void> = {
+    track: () => setTool('track'),
+    double: () => setTool('double'),
+    station: () => setTool('station'),
+    buy: () => {
+      const st = state.selStation && ownerOf(state.selStation) === 0 ? state.selStation : world.stations.find((s) => ownerOf(s) === 0);
+      if (!st) return void ui.toast('Build a depot first: press S and click your track beside a town.');
+      setTool('look');
+      centreOn(st.x + 0.5, st.y + 0.5);
+      panels.showStation(st);
+    },
+    trains: () => panels.showList(),
+    company: () => panels.showCompany(),
+    rivals: () => panels.showCompetition(),
+    goods: () => panels.showGoods(),
+    industries: () => panels.showIndustries(),
+    news: () => panels.showNews(),
+    menu: () => panels.showMenu(),
+  };
+  const manual = new Manual({
+    prices: helpPrices,
+    priceTable: () => ui.priceTable(),
+    alerts: () => currentAlerts().map((a) => ({ id: a.train.id, name: trainName(a.train), text: a.text })),
+    goTrain: (id) => {
+      const t = trains.trains.find((x) => x.id === id);
+      if (!t) return;
+      const head = trains.headPoint(t);
+      centreOn(head.x, head.y);
+      panels.showTrain(t);
+    },
+    act: (what) => SHOW[what]?.(),
+    playing: () => !shellOpen(),
+  });
+  document.addEventListener('click', (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-manual]');
+    if (el) manual.open(el.dataset.manual);
+  });
+
   function helpPrices(): Record<string, number> {
     return {
       depot: stationPrice('depot'),
@@ -1701,6 +1790,77 @@ async function main(): Promise<void> {
       large: priced(40_000),
     };
   }
+
+  // ---------- cargo tags on the map ----------
+  const calledAt = (): Set<number> => {
+    const ids = new Set<number>();
+    for (const t of trains.trains) if (t.owner === 0) for (const s of t.route) if (!s.passThrough) ids.add(s.stationId);
+    return ids;
+  };
+  function updateTags(): void {
+    const { tags } = view;
+    if (tags.on) {
+      for (const l of view.labels.cities) {
+        const c = l.city!;
+        tags.put({ key: townKey(c.name), kind: 'town', x: l.x, y: l.y, z: l.z, rank: 10 + c.size, over: () => (l.shown ? [l.sx, l.sy, l.w, l.h] : null) });
+      }
+      for (const i of world.industries) tags.put({ key: plantKey(i.id), kind: i.town ? 'plant' : 'source', x: i.x + 1, y: Math.max(0, view.heights.trackY(i.x + 1, i.y + 1)) + 0.75, z: i.y + 1, rank: i.town ? 0 : i.level });
+      const called = calledAt();
+      tags.fill((key) => {
+        if (key[0] === 't') {
+          const c = world.cityByName(key.slice(2));
+          return c ? needs.town(c, trains.day, called) : null;
+        }
+        const i = world.industries[Number(key.slice(2)) - 1];
+        return i ? needs.industry(i, trains.day, called) : null;
+      });
+    }
+    const v = panels.view;
+    const c = v?.kind === 'town' ? v.c : null;
+    tags.setPins(c ? needs.sources(c, needs.town(c, trains.day, new Set()).wants.map((w) => w.cargo)) : []);
+    cargoBtn.classList.toggle('on', tags.on);
+    const f = tags.focus;
+    focusBar.hidden = !f;
+    if (f && focusBar.dataset.c !== f) {
+      focusBar.dataset.c = f;
+      focusBar.innerHTML = `${cargoIcon(f)} Showing who has and who wants <b>${CARGO[f].name.toLowerCase()}</b> <span>×</span>`;
+    }
+  }
+  const cargoBtn = document.getElementById('cargobtn') as HTMLButtonElement;
+  const focusBar = document.getElementById('focusbar') as HTMLButtonElement;
+  const TAGS_KEY = 'steel-and-steam-3d:tags';
+  try {
+    view.tags.on = localStorage.getItem(TAGS_KEY) !== 'off';
+  } catch {
+    // Shown, then.
+  }
+  /** One cargo only, at any zoom; the same one again (or null) goes back to all. */
+  function focusCargo(c: CargoId | null): void {
+    view.tags.focus = c === view.tags.focus ? null : c;
+    if (view.tags.focus) view.tags.on = true;
+    updateTags();
+    refresh();
+  }
+  function toggleTags(): void {
+    if (view.tags.focus) return focusCargo(null);
+    view.tags.on = !view.tags.on;
+    try {
+      localStorage.setItem(TAGS_KEY, view.tags.on ? 'on' : 'off');
+    } catch {
+      // It lasts until the page closes.
+    }
+    updateTags();
+    refresh();
+  }
+  cargoBtn.onclick = () => {
+    toggleTags();
+    cargoBtn.blur();
+  };
+  focusBar.onclick = () => focusCargo(null);
+  view.tags.onPin = (s) => {
+    if (state.zoom < 3) setZoom(3);
+    centreOn(s.x, s.y, true);
+  };
 
   // ---------- the game loop ----------
   let panelTimer = 0;
@@ -1809,11 +1969,11 @@ async function main(): Promise<void> {
   let lastFrame = performance.now();
   view.renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const runs = !gameOver && state.speed > 0 && !auctionOpen() && !shellOpen();
+    const runs = !gameOver && state.speed > 0 && !auctionOpen() && !shellOpen() && !manual.isOpen;
     if (!power.wants(now, view.busy || keys.size > 0, runs, state.zoom === 1)) return;
     const dtReal = Math.min((now - lastFrame) / 1000, 0.1);
     lastFrame = now;
-    const mult = gameOver || auctionOpen() ? 0 : SPEEDS[state.speed];
+    const mult = gameOver || auctionOpen() || manual.isOpen ? 0 : SPEEDS[state.speed];
     if (mult) {
       try {
         stepGame((dtReal * mult) / SECONDS_PER_DAY);
@@ -1831,6 +1991,7 @@ async function main(): Promise<void> {
     if (alertClock > 0.5) {
       alertClock = 0;
       updateAlerts();
+      updateTags();
       if (!settings.sandbox && !shellOpen() && updateGuide(world, trains, economy)) play('chime', 1, 0.7);
     }
 
@@ -1912,7 +2073,7 @@ async function main(): Promise<void> {
   setTool('look');
   if (saved) ui.toast(`Welcome back to ${dateText()}. The game is paused: press Space to carry on.`);
   else if (boot || location.search) ui.toast(
-    `Welcome to Steel & Steam, ${formatDate(startYear, 0)}. Your railroad starts with a terminal in ${homeName}. Press T to lay track, S for stations, H for help.`,
+    `Welcome to Steel & Steam, ${formatDate(startYear, 0)}. Your railroad starts with a terminal in ${homeName}. Press T to lay track, S for stations, H for the manual.`,
   );
 
   ui.helpPrices(helpPrices());
@@ -1932,7 +2093,7 @@ async function main(): Promise<void> {
       document.body.classList.remove('title');
       view.jump(state.zoom);
       if (home) centreOn(home.x + 0.5, home.y + 0.5);
-      ui.toast(`Your railroad starts with a terminal in ${homeName}. Press T to lay track to the next town, S to build a depot there, H for help.`);
+      ui.toast(`Your railroad starts with a terminal in ${homeName}. Press T to lay track to the next town, S to build a depot there, H for the manual.`);
       state.speed = 1;
       refresh();
     });

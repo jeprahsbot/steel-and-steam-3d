@@ -8,6 +8,10 @@ An original railway-empire strategy game, drawn in real 3D.
 
 **Play it offline:** download `play/Steel and Steam 3D.html` and double-click it.
 
+**New to it?** Choose How to play on the first screen, or press H at any time: the manual is inside the game.
+
+![The manual](<docs/screens/05 Manual.jpg>)
+
 The design and every rule are in [DESIGN.md](DESIGN.md). The 3D drawing uses [Three.js](https://threejs.org); its licence is in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Run it
@@ -42,6 +46,8 @@ Other commands: `npm test` (rule tests), `npm run build` (static build in `dist/
 - `src/lanes.ts`: parallel tracks on a square: where each lies, how they fan in and out, which track a train takes next, a station's ground (tested in `lanes.test.ts`).
 - `src/finance.ts`: the Finance ledger, net worth, shares and share price, bonds, takeovers.
 - `src/rivals.ts`: rival railroads: tycoons, route finding, building, trains and share trading.
+- `src/needs.ts`: what each place has and wants, and where to fetch it (tested in `needs.test.ts`); drawn by `src/view/tags.ts` with the pictures in `src/icons.ts`.
+- `src/manual-pages.ts`: the manual's words and its search; `src/manual.ts` shows them. **When a rule, key or window changes, change its page too** (`manual.test.ts` checks links, keys and price names).
 - `src/portraits.ts`: tycoon portraits drawn as SVG.
 - `src/alerts.ts`: alerts for trains that need the player.
 - `src/stations.ts`: depots and annexes (the site decides which), upgrades to station and terminal with their bonuses, prices, spacing, the free home terminal.

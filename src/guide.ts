@@ -9,6 +9,8 @@ const KEY = 'steel-and-steam-3d:guide';
 interface Step {
   text: string;
   how: string;
+  /** The manual's page about it. */
+  page: string;
   done(w: World, t: TrainSystem, e: Economy): boolean;
 }
 
@@ -18,6 +20,7 @@ const STEPS: Step[] = [
   {
     text: 'Lay track to the next town',
     how: 'Press T. Click the end of your line, then click along the way. Right-click when you get there.',
+    page: 'track',
     done: (w) => {
       // More track of your own than the short piece the home terminal comes with.
       let n = 0;
@@ -25,12 +28,13 @@ const STEPS: Step[] = [
       return n >= 20;
     },
   },
-  { text: 'Build a depot there', how: 'Press S and click your track in or beside the town.', done: (w) => own(w).some((s) => s.town && s.kind === 'depot') || own(w).filter((s) => s.town).length > 1 },
-  { text: 'Buy a train', how: 'Click the depot, then “Buy a train here”. Passengers and mail are a safe start.', done: (_w, t) => t.trains.some((x) => x.owner === 0) },
-  { text: 'Earn your first fare', how: 'Speed up time with 2× or 4×, and watch the train arrive.', done: (_w, _t, e) => e.yearly.some((y) => y.income > 0) },
+  { text: 'Build a depot there', how: 'Press S and click your track in or beside the town.', page: 'stations', done: (w) => own(w).some((s) => s.town && s.kind === 'depot') || own(w).filter((s) => s.town).length > 1 },
+  { text: 'Buy a train', how: 'Click the depot, then “Buy a train here”. Passengers and mail are a safe start.', page: 'buy', done: (_w, t) => t.trains.some((x) => x.owner === 0) },
+  { text: 'Earn your first fare', how: 'Speed up time with 2× or 4×, and watch the train arrive.', page: 'paid', done: (_w, _t, e) => e.yearly.some((y) => y.income > 0) },
   {
     text: 'Haul some freight',
     how: 'Build an annex beside a mine or farm, join it to a town that wants its cargo, and buy a freight engine with matching cars.',
+    page: 'chains',
     done: (_w, _t, e) => Object.entries(e.hauled).some(([c, n]) => n > 0 && c !== 'passengers' && c !== 'mail'),
   },
 ];
@@ -73,7 +77,7 @@ export function updateGuide(w: World, t: TrainSystem, e: Economy): boolean {
   }
   el.hidden = false;
   el.innerHTML = `<h4>First steps ${k + 1} of ${STEPS.length} <button class="small" title="Hide these for good (Menu brings them back)">Hide</button></h4>
-    <p><b>${STEPS[k].text}</b></p><p class="dim">${STEPS[k].how}</p>`;
+    <p><b>${STEPS[k].text}</b></p><p class="dim">${STEPS[k].how} <a href="#" data-manual="${STEPS[k].page}">Show me how</a></p>`;
   el.querySelector('button')!.addEventListener('click', () => setGuide(false));
   return finished;
 }

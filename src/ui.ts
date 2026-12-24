@@ -18,6 +18,7 @@ export interface UiHandlers {
   showCompany(): void;
   showCompetition(): void;
   showMenu(): void;
+  showHelp(): void;
   showNews(): void;
 }
 
@@ -85,35 +86,31 @@ export class Ui {
       (e.currentTarget as HTMLElement).blur();
     });
     $('helpbtn').addEventListener('click', (e) => {
-      this.toggleHelp();
+      h.showHelp();
       (e.currentTarget as HTMLElement).blur();
     });
-    this.fillPrices();
   }
 
-  private fillPrices(): void {
+  /** The rows of the manual's price table, at today's prices. */
+  priceTable(): string {
     const row = (color: string, name: string, price: string): string =>
       `<tr><td><span class="swatch" style="background:${color}"></span>${name}</td><td>${price}</td></tr>`;
     const land: TerrainId[] = [T.Clear, T.Woods, T.Hills, T.Mountains, T.Town];
-    $('prices').innerHTML =
+    return (
       land.map((t) => row(overviewColor(t), TERRAIN[t].name, money(tilePrice(t, Kind.Plain)))).join('') +
       row(overviewColor(T.River), 'River: wooden bridge (an extra)', money(tilePrice(T.River, Kind.WoodenBridge))) +
       row(overviewColor(T.River), 'River: stone bridge', money(tilePrice(T.River, Kind.StoneBridge))) +
       row(overviewColor(T.Mountains), 'Mountains: tunnel', money(tilePrice(T.Mountains, Kind.Tunnel))) +
-      row(overviewColor(T.Ocean), `Bay or lake: stone bridge, up to ${MAX_OPEN_WATER_SPAN} squares`, money(tilePrice(T.Ocean, Kind.StoneBridge)));
+      row(overviewColor(T.Ocean), `Bay or lake: stone bridge, up to ${MAX_OPEN_WATER_SPAN} squares`, money(tilePrice(T.Ocean, Kind.StoneBridge)))
+    );
   }
 
-  /** Fills in the prices quoted in the help text: data-price="depot" and so on. */
+  /** Fills in the prices quoted in the hints: data-price="depot" and so on. */
   helpPrices(p: Record<string, number>): void {
-    this.fillPrices();
-    document.querySelectorAll<HTMLElement>('#ctxbar [data-price], #help [data-price]').forEach((el) => {
+    document.querySelectorAll<HTMLElement>('#ctxbar [data-price]').forEach((el) => {
       const v = p[el.dataset.price!];
       if (v !== undefined) el.textContent = money(v);
     });
-  }
-
-  toggleHelp(): void {
-    $('help').classList.toggle('hidden');
   }
 
   render(s: UiState): void {
