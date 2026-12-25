@@ -1174,3 +1174,36 @@ button.cargo .ci { width: 19px; height: 19px; }
   .book article { padding: 16px; }
   .asks, .keys, .tagfig { grid-template-columns: 1fr; }
 }
+
+/* ---------- period frame (drip 7) ---------- */
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0) 58%, rgba(8, 14, 11, 0.34) 100%);
+}
+body.title #vignette { display: none; }
+/* Enamel panels lined out in gold, like a locomotive's cab side. */
+#topbar {
+  background: linear-gradient(#1a3028, #12211b);
+  border-bottom: 1px solid #000;
+  box-shadow: 0 1px 0 #f0d68a inset, 0 3px 0 var(--brass), 0 4px 0 #6b5220, 0 6px 10px rgba(0, 0, 0, 0.45);
+}
+#topbar button, #ctxbar button, #zoombar button {
+  background: linear-gradient(#2a463b, #1c3229);
+  border: 1px solid #0b1410;
+  box-shadow: 0 0 0 1px rgba(211, 169, 80, 0.38) inset, 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+#topbar button:hover, #ctxbar button:hover, #zoombar button:hover {
+  box-shadow: 0 0 0 1px rgba(240, 214, 138, 0.8) inset;
+}
+#topbar button.on, #ctxbar button.on, #zoombar button.on {
+  background: linear-gradient(#f0d68a, #c99a3c 55%, #a67c2a);
+  color: #1b150a;
+  border-color: #5c4516;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55) inset, 0 -1px 0 rgba(0, 0, 0, 0.25) inset;
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.5);
+}
+.money { text-shadow: 0 0 8px rgba(140, 242, 158, 0.25); font-variant-numeric: tabular-nums; }

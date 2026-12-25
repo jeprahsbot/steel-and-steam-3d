@@ -105,7 +105,7 @@ export const CHAPTERS: Chapter[] = [
         body: `
           <table class="how">
             <tr><th>Move the map</th><td>Two fingers on the trackpad, the mouse wheel, the arrow keys, or drag. With a building tool in hand, drag with the right button.</td></tr>
-            <tr><th>Zoom</th><td>Pinch, or <kbd>Ctrl</kbd> and the mouse wheel, or keys <kbd>1</kbd> to <kbd>5</kbd></td></tr>
+            <tr><th>Zoom</th><td>Pinch, or <kbd>Ctrl</kbd> and the mouse wheel, or keys <kbd>1</kbd> to <kbd>6</kbd>. Level 6 looks along the land to the horizon and the sky</td></tr>
             <tr><th>Next or previous train</th><td><kbd>]</kbd> and <kbd>[</kbd></td></tr>
             <tr><th>Next or previous station</th><td><kbd>}</kbd> and <kbd>{</kbd></td></tr>
             <tr><th>Look at something</th><td>Press <kbd>Esc</kbd> until you are back in Look mode, then click a town, station, train or industry.</td></tr>
@@ -465,6 +465,7 @@ export const CHAPTERS: Chapter[] = [
         sum: 'Make a laptop last longer, or the picture finer.',
         also: 'power slow fan hot laptop graphics quality volume mute performance',
         body: `
+          <p>In the Menu, <b>Light</b> sets the hour of the day. <b>Changing</b> runs from morning through a golden evening to dusk and a short night, when windows and lamps light up; or hold it at one hour. It changes only how the map looks.</p>
           <p>In the Menu, <kbd>M</kbd>, <b>Picture and battery</b> sets how hard the computer works. <b>Cool</b> lasts longest and <b>Fine</b> looks best. <b>Automatic</b> turns to Cool on battery in Chrome and Edge; in other browsers, choose Cool yourself.</p>
           ${tip('Pausing saves the most battery of all.')}
           <p><kbd>V</kbd> turns the sound off and on, and the volume is in the Menu. Zoom in close to hear the engines work.</p>
@@ -497,7 +498,7 @@ export const CHAPTERS: Chapter[] = [
               <tr><td><kbd>H</kbd></td><td>This manual</td></tr></table>
             <table><caption>Move</caption>
               <tr><td><kbd>Space</kbd></td><td>Pause (or <kbd>P</kbd>)</td></tr>
-              <tr><td><kbd>1</kbd> to <kbd>5</kbd></td><td>Zoom</td></tr>
+              <tr><td><kbd>1</kbd> to <kbd>6</kbd></td><td>Zoom (6 is the horizon view)</td></tr>
               <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>Zoom in, out</td></tr>
               <tr><td>Arrows</td><td>Move the map</td></tr>
               <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Previous, next train</td></tr>

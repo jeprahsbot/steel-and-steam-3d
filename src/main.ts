@@ -229,7 +229,7 @@ async function main(): Promise<void> {
     const dx = (sx - window.innerWidth / 2) / (window.innerWidth / 2);
     const dy = (sy - window.innerHeight / 2) / (window.innerHeight / 2);
     const d = Math.hypot(dx, dy);
-    return { loud: Math.max(0, 1 - d * 0.75) * [0, 0, 0, 0.4, 0.7, 1][state.zoom], pan: dx * 0.7 };
+    return { loud: Math.max(0, 1 - d * 0.75) * [0, 0, 0, 0.4, 0.7, 1, 1][state.zoom], pan: dx * 0.7 };
   }
 
   const wasRunning = new Set<number>();
@@ -1144,6 +1144,8 @@ async function main(): Promise<void> {
     help: (w) => manual.open(w ? PAGE_FOR[w] : 'home'),
     volume: getVolume,
     power: () => power,
+    daytime: () => view.atmos.mode,
+    setDaytime: (d) => view.atmos.set(d),
     setVolume: (v: number) => {
       setVolume(v);
       play('cash');
@@ -1752,6 +1754,7 @@ async function main(): Promise<void> {
       case '3':
       case '4':
       case '5':
+      case '6':
         setZoom(Number(e.key), zx, zy);
         break;
       case '+':

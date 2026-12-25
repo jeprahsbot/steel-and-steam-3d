@@ -4,6 +4,7 @@
 // Models use x along their length (forward), y up, z across.
 
 import * as THREE from 'three';
+import { DUSK } from './light';
 
 export interface Surf {
   /** 0 mirror-smooth to 1 matt. */
@@ -390,6 +391,7 @@ export class Kit3 {
 export function modelMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 0.9 });
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uDusk = DUSK;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 pbr;\nattribute vec2 fac;\nvarying vec4 vPbr;\nvarying vec2 vFac;\nvarying vec3 vOP;\nvarying vec3 vON;\nvarying float vSeed;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -412,7 +414,7 @@ export function modelMaterial(): THREE.MeshStandardMaterial {
           vec3 grad = sign(det) * (dFdx(pBump) * r1 + dFdy(pBump) * r2);
           normal = normalize(max(abs(det), 1e-9) * normal - grad * pBumpOn);
         }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vPbr.z + pLit;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (vPbr.z > 9.0 ? vec3(0.95, 0.66, 0.32) * (vPbr.z - 10.0) * uDusk : diffuseColor.rgb * vPbr.z) + pLit;');
   };
   m.customProgramCacheKey = () => 'model-pbr';
   return m;
@@ -424,6 +426,7 @@ const PATTERN_HEAD = /* glsl */ `
   varying vec3 vOP;
   varying vec3 vON;
   varying float vSeed;
+  uniform float uDusk;
   float pRough, pMetal, pBump, pBumpOn;
   vec3 pLit;
   float ph(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -519,7 +522,7 @@ const PATTERNS = /* glsl */ `
       pRough = mix(pRough, 0.12, max(g, tex == 9 ? 0.6 : 0.0));
       pBumpOn *= 1.0 - max(pane, frame) * v;
       // A few rooms have a lamp lit.
-      if (r > 0.86) pLit = vec3(0.55, 0.34, 0.12) * g * 0.8;
+      if (r > mix(0.86, 0.60, uDusk)) pLit = vec3(0.55, 0.34, 0.12) * g * (0.8 + uDusk * (1.2 + 1.6 * fract(r * 7.3)));
     }
     diffuseColor.rgb = c;
   }

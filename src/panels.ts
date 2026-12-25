@@ -1,3 +1,4 @@
+import { DAYTIME_NAMES, DAYTIME_TEXT, type Daytime } from './view/atmos';
 import { PICTURE_NAMES, PICTURE_TEXT, type Picture, type Power } from './view/power';
 import { engineShed } from './view/shed';
 import { KM_PER_KMH_DAY } from './units';
@@ -76,6 +77,8 @@ export interface PanelApi {
   /** How hard the computer works. */
   power(): Power;
   setVolume(v: number): void;
+  daytime(): Daytime;
+  setDaytime(d: Daytime): void;
   /** Starts the auction (or buys at once with no rivals); returns an error or null. */
   buyIndustry(ind: Industry): string | null;
   buildPlant(c: City, kind: IndustryKind): string | null;
@@ -771,6 +774,10 @@ export class Panels {
        ${(Object.keys(PICTURE_NAMES) as Picture[])
          .map((p) => `<label class="loco ${p === power.picture ? 'on' : ''}"><input type="radio" name="picture" value="${p}" ${p === power.picture ? 'checked' : ''}> <b>${PICTURE_NAMES[p]}</b><br><span class="dim">${PICTURE_TEXT[p]}${p === 'auto' ? (power.onBattery === null ? " This browser can't tell when you are on battery, so choose Cool yourself then." : power.onBattery ? ' On battery now.' : ' Plugged in now.') : ''}</span></label>`)
          .join('')}
+       <h3>Light</h3>
+       ${(Object.keys(DAYTIME_NAMES) as Daytime[])
+         .map((d) => `<label class="loco ${d === this.api.daytime() ? 'on' : ''}"><input type="radio" name="daytime" value="${d}" ${d === this.api.daytime() ? 'checked' : ''}> <b>${DAYTIME_NAMES[d]}</b><br><span class="dim">${DAYTIME_TEXT[d]}</span></label>`)
+         .join('')}
        <h3>Traffic</h3>
        ${(Object.keys(TRAFFIC_NAMES) as Traffic[])
          .map((t) => `<label class="loco ${t === now ? 'on' : ''}"><input type="radio" name="traffic" value="${t}" ${t === now ? 'checked' : ''}> <b>${TRAFFIC_NAMES[t]}</b><br><span class="dim">${TRAFFIC_TEXT[t]}</span></label>`)
@@ -791,6 +798,10 @@ export class Panels {
     wireSaves(this.body, this.api, err);
     this.on('input[name=picture]', (el) => {
       power.set((el as HTMLInputElement).value as Picture);
+      this.showMenu();
+    }, 'change');
+    this.on('input[name=daytime]', (el) => {
+      this.api.setDaytime((el as HTMLInputElement).value as Daytime);
       this.showMenu();
     }, 'change');
     this.on('input[name=traffic]', (el) => {

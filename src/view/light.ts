@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 
 export const SKY = 0xc9d6dc;
+/** 0 by day, 1 at dusk and at night: windows and lamps light up. Set by the atmosphere. */
+export const DUSK = { value: 0 };
 /** Towards the sun: from the left of the screen, a little to the front. */
 export const SUN_DIR = new THREE.Vector3(-0.62, 0.86, 0.42).normalize();
 

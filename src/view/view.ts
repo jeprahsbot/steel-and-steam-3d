@@ -7,6 +7,7 @@ import { stationGround } from '../lanes';
 import type { Train } from '../trains';
 import { INDUSTRY_SPAN, Kind, DX, DY, ownerOf, type Station, type Tile, type World } from '../world';
 import { BLOCK, Ground } from './ground';
+import { Atmosphere } from './atmos';
 import { Heights } from './heights';
 import { lin, modelMaterial } from './kit3';
 import { Labels } from './labels';
@@ -20,11 +21,17 @@ import { buildTrack } from './trackmesh';
 import { Trains3, type Placed } from './trains3';
 
 /** Squares across the screen at each zoom level; level 1 shows the whole map. */
-const WIDE = [0, 0, 104, 44, 18.5, 6.8];
-const PITCH = [0, 66, 58, 51, 45, 34].map((d) => (d * Math.PI) / 180);
+const WIDE = [0, 0, 104, 44, 18.5, 6.8, 5.6];
+/** Level 6 looks along the land to the horizon. */
+const PITCH = [0, 66, 58, 51, 45, 34, 3.5].map((d) => (d * Math.PI) / 180);
 export const MAX_ZOOM = WIDE.length - 1;
 const FOV = 24;
+const WIND = new THREE.Vector2(0.0011, 0.0004);
 const MAX_BLOCKS = 260;
+/** Below this pitch the horizon and the sky are in sight. */
+const LOW = (20 * Math.PI) / 180;
+/** How far the land is drawn in the horizon view, in squares. */
+const LOW_FAR = 64;
 
 interface Pose { x: number; z: number; wide: number; pitch: number }
 interface StationArt { st: Station; mesh: THREE.Mesh; lamps: THREE.Vector3[]; key: string }
@@ -49,6 +56,7 @@ export class View {
   readonly tags = new Tags();
   readonly trains: Trains3;
   readonly smoke = new Smoke();
+  readonly atmos: Atmosphere;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 2000);
   /** Where the camera is going, and where it is. */
@@ -101,6 +109,8 @@ export class View {
     this.scenery = new Scenery(world, this.heights, this.ground, this.material);
     this.overlay = new Overlay3(this.heights);
     this.trains = new Trains3(world, this.heights, this.material, this.smoke);
+    this.atmos = new Atmosphere(world, this.material);
+    this.scene.add(this.atmos.group);
     this.labels = new Labels(world.cities, hooks.home);
     host.append(this.tags.box, this.labels.box, this.tags.pinBox);
     for (const l of this.labels.cities) {
@@ -192,7 +202,7 @@ export class View {
     const c = this.camera;
     c.aspect = this.width / this.height;
     c.near = Math.max(0.2, d * 0.12);
-    c.far = d * 4 + 200;
+    c.far = p.pitch < LOW ? LOW_FAR + 12 : d * 4 + 200;
     c.setViewOffset(this.width, this.height, 0, -(top - bottom) / 2, this.width, this.height);
     const flat = Math.cos(p.pitch) * d * Math.SQRT1_2;
     c.position.set(p.x + flat, this.targetY + Math.sin(p.pitch) * d, p.z + flat);
@@ -570,7 +580,8 @@ export class View {
     this.sun.castShadow = on;
     const p = this.now;
     // Enough to cover what is seen, the far edge included.
-    const r = on ? p.wide * 0.86 + 1.5 : 20;
+    const low = p.pitch < LOW;
+    const r = low ? 15 : on ? p.wide * 0.86 + 1.5 : 20;
     const c = this.sun.shadow.camera;
     if (Math.abs(c.right - r) > r * 0.002) {
       c.left = c.bottom = -r;
@@ -583,8 +594,9 @@ export class View {
     }
     // Moved in whole steps of the shadow map, so shadow edges don't crawl.
     const step = ((2 * r) / this.shadowSize) * 8;
-    const cx = Math.round((p.x - p.wide * 0.12) / step) * step;
-    const cz = Math.round((p.z - p.wide * 0.12) / step) * step;
+    const ahead = low ? 8 : p.wide * 0.12;
+    const cx = Math.round((p.x - ahead) / step) * step;
+    const cz = Math.round((p.z - ahead) / step) * step;
     this.sun.target.position.set(cx, 0, cz);
     this.sun.position.set(cx, 0, cz).addScaledVector(SUN_DIR, r * 2 + 6);
     this.sun.target.updateMatrixWorld();
@@ -615,11 +627,29 @@ export class View {
     this.targetY += (Math.max(0, this.heights.trackY(n.x, n.z)) - this.targetY) * k;
     this.aim(n);
     const d = this.dist(n);
+    // The hour of the day: where the sun stands, its colour, and the sky.
+    const low = n.pitch < LOW;
+    const air = this.atmos;
+    air.frame(dt, run > 0, this.camera, n.x, n.z, n.wide, low);
+    this.sun.color.copy(air.sunColor);
+    this.sun.intensity = air.sunPower;
+    this.scene.environmentIntensity = air.env;
+    const bright = Math.max(0.12, Math.min(1, air.sunPower / 3.2));
     const fog = this.scene.fog as THREE.Fog;
-    fog.near = d * (this.zoom === 1 ? 2 : 1.25);
-    fog.far = d * (this.zoom === 1 ? 6 : 4.2);
-
-    (this.scene.background as THREE.Color).setHex(SKY).lerp(lin(0x2a3640), Math.max(0, Math.min(1, (n.wide - 25) / 60)));
+    if (low) {
+      // The land fades into the haze at the horizon.
+      fog.near = 10;
+      fog.far = LOW_FAR;
+      fog.color.copy(air.horizon);
+      (this.scene.background as THREE.Color).copy(air.horizon);
+    } else {
+      fog.near = d * (this.zoom === 1 ? 2 : 1.25);
+      fog.far = d * (this.zoom === 1 ? 6 : 4.2);
+      fog.color.setHex(SKY).lerp(air.horizon, 0.5).multiplyScalar(bright);
+      (this.scene.background as THREE.Color).setHex(SKY).lerp(lin(0x2a3640), Math.max(0, Math.min(1, (n.wide - 25) / 60))).multiplyScalar(bright);
+    }
+    this.ground.uniforms.uCloud.value = 0.2 * bright * (1 - Math.max(0, Math.min(1, (n.wide - 120) / 80)));
+    if (run) this.ground.uniforms.uDrift.value.addScaledVector(WIND, dt);
 
     const pace = run ? Math.min(1.6, 0.7 + run * 0.3) : 0;
     this.clock += dt * pace;
@@ -636,15 +666,15 @@ export class View {
     this.ribbonWidth.value = map ? n.wide * 0.0016 : 0.17;
     this.stationGroup.visible = !map;
     this.smoke.mesh.visible = !wide;
-    for (const s of this.stations.values()) s.mesh.visible = Math.hypot(s.st.x - n.x, s.st.y - n.z) < n.wide * 1.3;
+    for (const s of this.stations.values()) s.mesh.visible = Math.hypot(s.st.x - n.x, s.st.y - n.z) < (low ? LOW_FAR : n.wide * 1.3);
 
     this.trains.group.visible = !map;
     if (map) this.trains.placed = [];
-    else this.trains.draw(trains, n.x, n.z, n.wide * 1.05 + 1, n.wide < 26 ? 0 : wide ? 2 : 1, dt * pace, this.clock);
+    else this.trains.draw(trains, n.x, n.z, low ? LOW_FAR * 0.7 : n.wide * 1.05 + 1, n.wide < 26 ? 0 : wide ? 2 : 1, dt * pace, this.clock);
     if (!wide && pace && this.clock > this.chimneyAt) {
       this.chimneyAt = this.clock + 0.22;
       for (const b of this.scenery.blocks.values()) if (b.group.visible) for (const [x, y, z] of b.smoke) {
-        if (Math.random() > 0.55 || Math.hypot(x - n.x, z - n.z) > n.wide) continue;
+        if (Math.random() > 0.55 || Math.hypot(x - n.x, z - n.z) > (low ? 24 : n.wide)) continue;
         this.smoke.puff(x, y, z, 0.03, 0.2, -0.01, 3.4 + Math.random() * 1.6, 0.018, 0.13 + Math.random() * 0.06, 0.62, 0.34);
       }
     }

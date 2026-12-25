@@ -20,6 +20,8 @@ export interface VehicleModel {
   power: 'steam' | 'diesel' | 'electric';
 }
 
+/** Glass that glows from inside once the light goes (kit3.ts reads a glow over 9 that way). */
+const DUSK_LIT = 11.6;
 const PAINT: Surf = { rough: 0.32, metal: 0.05 };
 const BRASS: Surf = { rough: 0.25, metal: 0.9 };
 const STEEL: Surf = { rough: 0.35, metal: 0.8 };
@@ -42,7 +44,7 @@ function paint(c: number): number {
 
 function glass(k: Kit3, x: number, y: number, z: number, w: number, h: number, lit = false): void {
   // A pane on each side of the body.
-  for (const s of [1, -1]) k.box(x, y, s * z, w, h, 0.004, lit ? 0xf2c878 : 0x1d2b36, { rough: 0.1, metal: 0.1, glow: lit ? 0.55 : 0 });
+  for (const s of [1, -1]) k.box(x, y, s * z, w, h, 0.004, lit ? 0xf2c878 : 0x1d2b36, { rough: 0.1, metal: 0.1, glow: lit ? 0.55 : DUSK_LIT });
 }
 
 /** A bogie: side frames and springs; its wheels are drawn apart so they turn. */

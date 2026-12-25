@@ -12,11 +12,15 @@ import { pathPoint, unit } from './curves';
 import { vehicleKey, vehicleModel, wheelShapes, type VehicleModel } from './engines';
 import type { Heights } from './heights';
 import { Kit3, lin } from './kit3';
+import { DUSK } from './light';
 import { simplify } from './simplify';
 import type { Smoke } from './smoke';
 import { RAIL_TOP } from './trackmesh';
 
 const BOGIE = 0.17;
+/** How far coupled vehicles overlap, so that their couplers meet. */
+const COUPLED = 0.006;
+declare const kindsOf: Parameters<typeof vehicleModel>[0][];
 /** Points along a path are worked out this far apart and kept. */
 const STEP = 0.125;
 
@@ -59,7 +63,7 @@ export interface Placed { train: Train; x: number; y: number; z: number }
 class Pool {
   mesh: THREE.InstancedMesh;
   n = 0;
-  constructor(private geo: THREE.BufferGeometry, private mat: THREE.Material, private group: THREE.Group, private tinted: boolean, private cap = 16) {
+  constructor(private geo: THREE.BufferGeometry, private mat: THREE.Material, private group: THREE.Group, private tinted: boolean, private cap = 16, private solid = true) {
     this.mesh = this.make(cap);
   }
   private make(cap: number): THREE.InstancedMesh {
@@ -67,7 +71,8 @@ class Pool {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     if (this.tinted) m.setColorAt(0, new THREE.Color(1, 1, 1));
     m.frustumCulled = false;
-    m.castShadow = m.receiveShadow = true;
+    m.castShadow = m.receiveShadow = this.solid;
+    if (!this.solid) m.renderOrder = 3;
     this.group.add(m);
     return m;
   }
@@ -112,11 +117,15 @@ export class Trains3 {
   private wheels = wheelShapes();
   private rodGeo: THREE.BufferGeometry;
   private frame = 0;
+  /** The pool of light a headlamp throws on the track ahead, once the light goes. */
+  private beam = new THREE.MeshBasicMaterial({ map: beamTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 });
+  private beams: Pool;
 
   constructor(private world: World, private heights: Heights, private mat: THREE.Material, private smoke: Smoke) {
     const k = new Kit3();
     k.box(0, 0, 0, 1, 0.011, 0.006, 0xd4d6da, { metal: 0.85, rough: 0.28 });
     this.rodGeo = k.build();
+    this.beams = new Pool(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.beam, this.group, false, 16, false);
   }
 
   /** The track changed: lines must be worked out again. */
@@ -157,6 +166,20 @@ export class Trains3 {
     return r;
   }
 
+  private spans = new Map<string, [number, number]>();
+  /** How far a vehicle reaches behind and ahead of its middle. */
+  private span(kind: (typeof kindsOf)[number], locoId: string): [number, number] {
+    const key = vehicleKey(kind, locoId, false);
+    let s = this.spans.get(key);
+    if (!s) {
+      const g = vehicleModel(kind, locoId, false).geo;
+      g.computeBoundingBox();
+      s = [g.boundingBox!.min.x, g.boundingBox!.max.x];
+      this.spans.set(key, s);
+    }
+    return s;
+  }
+
   private point(r: Rec, d: number, out: THREE.Vector3): boolean {
     let k = 0;
     while (d < 0 && k + 1 < r.lines.length) {
@@ -195,10 +218,14 @@ export class Trains3 {
         if (Math.hypot(c.x - tx, c.z - tz) > radius + kinds.length * VEHICLE_LEN) continue;
       } else if (Math.hypot(t.at.x - tx, t.at.y - tz) > radius) continue;
       const front = kinds.length - t.cars.length;
+      // Each vehicle is set buffer to buffer behind the one in front, by its own length: a short tender leaves no gap.
+      let nose = head;
       for (let k = 0; k < kinds.length; k++) {
         const kind = kinds[k];
         if (line) {
-          const d = head - VEHICLE_LEN / 2 - k * VEHICLE_LEN;
+          const [rear, fore] = this.span(kind, t.locoId);
+          const d = nose - fore;
+          nose = d + rear + COUPLED;
           if (!this.point(r, d - BOGIE, A) || !this.point(r, d + BOGIE, B)) break;
         } else {
           // A train just bought: its engine at the platform, its cars behind if the track is straight there.
@@ -226,10 +253,16 @@ export class Trains3 {
         this.pool(`${lod}:${key}`, () => (lod ? simplify(model.geo, lod === 1 ? 0.016 : 0.034) : model.geo)).push(M);
         if (lod < 2) this.gear(model, M, W, L, r.rolled + head, lod, white);
         if (k === 0 && running && t.speed > 0.5 && model.stack) this.exhaust(t, r, model, M, X, dt, clock, lod);
+        if (k === 0 && lod < 2 && DUSK.value > 0.05) {
+          L.makeScale(1.1, 1, 0.42).setPosition(0.86, 0.012 - RAIL_TOP, 0);
+          this.beams.push(W.multiplyMatrices(M, L));
+        }
       }
     }
     for (const [id, r] of this.recs) if (r.seen !== this.frame) this.recs.delete(id);
     for (const p of this.pools.values()) p.done();
+    this.beam.opacity = DUSK.value * 0.8;
+    this.beams.done();
   }
 
   private gear(v: VehicleModel, M: THREE.Matrix4, W: THREE.Matrix4, L: THREE.Matrix4, rolled: number, lod: number, white: THREE.Color): void {
@@ -287,4 +320,29 @@ export class Trains3 {
       }
     } else this.smoke.puff(p.x, p.y, p.z, j(0.05), 0.3, j(0.05), 0.9, 0.012, 0.07, 0.35, 0.32);
   }
+}
+
+/** Bright by the engine, fading ahead and to the sides. */
+function beamTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(128, 64);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 128; x++) {
+      const u = x / 127;
+      const v = (y - 31.5) / 31.5;
+      const spread = 0.25 + u * 0.75;
+      const a = Math.max(0, 1 - (v / spread) ** 2) * (1 - u) ** 1.4 * Math.min(1, u * 9);
+      const i = (y * 128 + x) * 4;
+      img.data[i] = 255 * a;
+      img.data[i + 1] = 226 * a;
+      img.data[i + 2] = 160 * a;
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

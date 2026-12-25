@@ -91,6 +91,9 @@ export class Ground {
     uPaved: { value: 0 },
     /** 1 on the whole-map view: broader colours. */
     uFar: { value: 0 },
+    /** Cloud shadows: how dark, and how far they have drifted. */
+    uCloud: { value: 0 },
+    uDrift: { value: new THREE.Vector2() },
   };
   private townNear: Float32Array;
 
@@ -264,7 +267,8 @@ export class Ground {
           varying vec3 vWN;
           uniform sampler2D uNoise, uSplat, uField;
           uniform vec2 uSize;
-          uniform float uPaved, uFar;
+          uniform float uPaved, uFar, uCloud;
+          uniform vec2 uDrift;
           float gBump;`)
         .replace('#include <color_fragment>', GROUND_COLOR)
         .replace('#include <normal_fragment_maps>', `
@@ -287,7 +291,7 @@ export class Ground {
     const geo = new THREE.PlaneGeometry(w, h);
     geo.rotateX(-Math.PI / 2);
     geo.translate(w / 2, 0, h / 2);
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 1.1 });
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.11, metalness: 0, transparent: true, envMapIntensity: 1.1 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       sh.vertexShader = sh.vertexShader
@@ -316,11 +320,15 @@ export class Ground {
           foam += smoothstep(0.012, 0.0, dep) * 0.4 * (1.0 - uFar);
           wc = mix(wc, vec3(0.75, 0.82, 0.82), clamp(foam, 0.0, 0.8));
           diffuseColor.rgb = wc;
-          diffuseColor.a = clamp(smoothstep(-0.004, 0.075, dep) * 0.55 + 0.42 + foam, 0.0, 1.0);`)
+          // Seen along the surface, water hides its bed.
+          float graze = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+          diffuseColor.a = clamp(smoothstep(-0.004, 0.075, dep) * 0.55 + 0.42 + foam + smoothstep(0.55, 0.9, graze) * smoothstep(-0.004, 0.03, dep), 0.0, 1.0);`)
         .replace('#include <normal_fragment_maps>', `
           {
             vec2 q = vW.xz;
-            float fade = 1.0 / (1.0 + length(vViewPosition) * 0.012);
+            float fade = 1.15 / (1.0 + length(vViewPosition) * 0.012);
+            // Seen along the surface, the ripples flatten out.
+            fade *= mix(0.35, 1.0, smoothstep(0.05, 0.5, abs(dot(normalize(vViewPosition), normalize(vNormal)))));
             vec2 a = texture2D(uNoise, q * 0.42 + vec2(uTime * 0.011, uTime * 0.007)).rg - 0.5;
             vec2 b = texture2D(uNoise, q * 1.35 - vec2(uTime * 0.017, -uTime * 0.012)).gr - 0.5;
             vec3 wnrm = normalize(vec3((a.x + b.x * 0.7) * 0.30 * fade, 1.0, (a.y + b.y * 0.7) * 0.30 * fade));
@@ -442,5 +450,8 @@ const GROUND_COLOR = /* glsl */ `
   gcol = mix(gcol, sand, beach);
   gBump = mix(gBump, nD.b * 0.4, beach);
   gcol = mix(gcol, vec3(0.045, 0.080, 0.075), smoothstep(-0.03, -0.14, gh));
+  // Cloud shadows, broad and soft, drifting with the wind.
+  float cs = texture2D(uNoise, vW.xz * 0.011 + uDrift).r * 0.65 + texture2D(uNoise, vW.xz * 0.029 - uDrift * 1.7).g * 0.35;
+  gcol *= 1.0 - uCloud * smoothstep(0.50, 0.70, cs);
   diffuseColor.rgb = gcol;
 `;
