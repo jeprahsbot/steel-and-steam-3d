@@ -87,6 +87,8 @@ export function findPath(
   heading: number | null,
   to: Tile,
   blocked?: (tileIdx: number) => boolean,
+  /** Ignore the limit on turns: only for telling a gap from a junction that faces the wrong way. */
+  anyTurn = false,
 ): Path | null {
   if (from.x === to.x && from.y === to.y) return { tiles: [from], dirs: [], cum: [0], length: 0 };
   const n = world.w * world.h * STATES;
@@ -120,7 +122,7 @@ export function findPath(
     for (let d = 0; d < 8; d++) {
       if (!(mask & (1 << d))) continue;
       const turn = inDir === 8 ? 0 : turnSize(inDir, d);
-      if (turn > 2 && !world.stationId[ti]) continue;
+      if (turn > 2 && !world.stationId[ti] && !anyTurn) continue;
       const nx = x + DX[d];
       const ny = y + DY[d];
       const ni = world.idx(nx, ny);

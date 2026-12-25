@@ -76,6 +76,20 @@ export function newSlot(): string | null {
   return used.length >= MAX_MANUAL ? null : `m-${Date.now().toString(36)}`;
 }
 
+/**
+ * The autosave to write over when all are in use: the oldest that is not the newest of its own game,
+ * so every game keeps its latest autosave for as long as there are places (a shared family computer).
+ */
+function victim(autos: SlotInfo[]): SlotInfo {
+  const seen = new Set<string>();
+  const spare: SlotInfo[] = [];
+  for (const a of autos) {
+    if (seen.has(a.gameId)) spare.push(a);
+    else seen.add(a.gameId);
+  }
+  return spare[spare.length - 1] ?? autos[autos.length - 1];
+}
+
 /** Autosaves: the current game keeps writing to its newest one for a game year, then moves on to the oldest. */
 export function autosave(data: SaveData): string | null {
   const autos = listSaves().filter((x) => x.auto && !x.flat);
@@ -83,7 +97,7 @@ export function autosave(data: SaveData): string | null {
   const slot =
     mine && mine === autos[0] && mine.title.year === data.title.year
       ? mine.slot
-      : AUTO_SLOTS.find((a) => !autos.some((x) => x.slot === a)) ?? autos[autos.length - 1].slot;
+      : AUTO_SLOTS.find((a) => !autos.some((x) => x.slot === a)) ?? victim(autos).slot;
   return writeSave(slot, 'Autosave', data);
 }
 

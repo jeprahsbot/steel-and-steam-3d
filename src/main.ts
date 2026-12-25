@@ -41,7 +41,7 @@ import { SAVE_VERSION, parseSave, packRival, packWorld, unpackRival, unpackWorld
 import { autosave, bootWith, deleteSave, downloadSave, listSaves, newSlot, readSave, takeBoot, writeSave } from './savestore';
 import { Ui, money, type Tool } from './ui';
 import { trainAlerts, type Alert } from './alerts';
-import { KIND_NAMES, Kind, opposite, ownerOf, type City, type Industry, type KindId, type Station, type Tile, type World } from './world';
+import { DX, DY, KIND_NAMES, Kind, opposite, ownerOf, turnSize, type City, type Industry, type KindId, type Station, type Tile, type World } from './world';
 
 const BUILD_ZOOM = 3;
 /** The sandbox has no money: the purse is simply kept full. */
@@ -51,7 +51,10 @@ function settingsFromAddress(world: World): Partial<GameSettings> {
   const q = new URLSearchParams(location.search);
   const out: Partial<GameSettings> = {};
   const year = Number(q.get('year'));
-  if (year >= 1830 && year <= 1980) out.startYear = Math.floor(year);
+  if (year >= 1830 && year <= 1980) {
+    out.startYear = Math.floor(year);
+    out.endYear = out.startYear + (DEFAULT_SETTINGS.endYear - DEFAULT_SETTINGS.startYear);
+  }
   const home = q.get('home');
   if (home && world.cityByName(home)) out.home = home;
   if (q.has('rivals')) out.rivals = Math.max(0, Math.min(3, Math.floor(Number(q.get('rivals'))) || 0));
@@ -63,6 +66,8 @@ function settingsFromAddress(world: World): Partial<GameSettings> {
   if (traffic && traffic in TRAFFIC_NAMES) out.traffic = traffic as Traffic;
   return out;
 }
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
 async function main(): Promise<void> {
   const world = generateWorld();
@@ -87,6 +92,11 @@ async function main(): Promise<void> {
   const homeName = settings.home;
   const homeCity = world.cityByName(homeName);
   const home = saved ? (world.stations.find((s) => ownerOf(s) === 0 && s.town === homeName) ?? homeCity ?? null) : placeHome(world, homeName);
+  // Saves from before the home terminal was marked as free: it is the terminal in the home town.
+  if (saved && !saved.extra.homeMarked && home && 'kind' in home && home.kind === 'terminal') home.free = true;
+  /** Squares of the free starting track: taking them up refunds nothing. */
+  const freeTrack = new Set<number>((saved?.extra.freeTrack as number[] | undefined) ?? []);
+  if (!saved) for (let i = 0; i < world.track.length; i++) if (world.track[i] && world.owner[i] === 0) freeTrack.add(i);
   // Rival railroads (DESIGN.md §12).
   const rivals = saved ? saved.rivals.map((r) => unpackRival(r, new Company(r.id))) : home ? chooseRivals(world, settings.rivals, home) : [];
   setOwnerColors(['', ...rivals.map((r) => r.tycoon.color)]);
@@ -412,6 +422,29 @@ async function main(): Promise<void> {
     if (state.hoverTrack && isLineEnd(world, p.to.x, p.to.y)) p.toTrack = state.hoverTrack.k;
   }
 
+  const pickShape = (p: Plan): boolean => state.lastDir === null && unreachableBranch(p) !== null;
+
+  /** Why no train of yours could turn onto a planned branch off existing track, or null if one could. */
+  function unreachableBranch(p: Plan): string | null {
+    const s0 = p.steps[0];
+    if (!s0 || s0.existing) return null;
+    const i = world.idx(s0.x, s0.y);
+    if (world.stationId[i]) return null;
+    const arms = [0, 1, 2, 3, 4, 5, 6, 7].filter((a) => world.track[i] & (1 << a));
+    if (!arms.length) return null;
+    // A train coming in along arm a is moving the opposite way, and can then turn up to 90°.
+    const ok = arms.filter((a) => turnSize(opposite(a), s0.dir) <= 2);
+    const say = 'Too sharp a turn off this line: no train could take it';
+    if (!ok.length) return `${say}. Carry the line straight on a square or two before turning, or branch off from a square further back`;
+    if (ok.length === arms.length) return null;
+    // Some sides work. It is only a problem if none of those sides leads to a station of yours while another side does.
+    const mine = world.stations.filter((st) => ownerOf(st) === 0);
+    if (!mine.length) return null;
+    const leads = (a: number): boolean => mine.some((st) => findPath(world, { x: s0.x + DX[a], y: s0.y + DY[a] }, a, st) !== null);
+    if (ok.some(leads) || !arms.some(leads)) return null;
+    return `${say} from your stations: only a train coming from the ${ok.map((a) => COMPASS[a]).join(' or ')} could, and nothing lies that way. Aim the branch the other way along the line, or carry on from the line's end`;
+  }
+
   /** Lights up one track of a double or triple line. */
   function lightTrack(x: number, y: number, half: number, k: number, color: number): void {
     for (const pts of trackLine(world, x, y, half, k)) overlay.line(pts, Math.max(0.09, 4 * view.unitsPerPixel), color, 0.9, 0.09);
@@ -463,7 +496,11 @@ async function main(): Promise<void> {
       return;
     }
     state.anchorJustSet = false;
-    const plan = planPath(world, a, t, opts, state.lastDir);
+    const plan = planPath(world, a, t, opts, state.lastDir, pickShape);
+    if (!plan.blocked && state.lastDir === null) {
+      const why = unreachableBranch(plan);
+      if (why) plan.blocked = why;
+    }
     if (plan.blocked) {
       ui.toast(plan.blocked + '.');
       return;
@@ -546,8 +583,15 @@ async function main(): Promise<void> {
     showEnd({ heading, text, score, place, canPlayOn: true, onPlay: () => ui.toast('Playing on. Press Space to start the clock.'), onNew: mainMenu });
   }
 
+  let leaveUnsaved = 0;
   function mainMenu(): void {
     autoSave();
+    // Never leave a game that could not be saved without saying so: a second click within a few seconds goes anyway.
+    if (saveFailed && worthSaving() && performance.now() > leaveUnsaved) {
+      leaveUnsaved = performance.now() + 8000;
+      ui.toast('This game could NOT be saved: the browser has no room left. Use “Save to a file” or delete an old save first. Click Main menu again to leave without saving.');
+      return;
+    }
     // Without a query the page opens on the title screen.
     location.href = location.pathname;
   }
@@ -575,7 +619,7 @@ async function main(): Promise<void> {
     const moved = check.moves.map((m) => m.ind.name).concat(check.track?.moves.map((m) => m.ind.name) ?? []);
     const { station, cost, tiles } = buildStation(world, t.x, t.y);
     play('build');
-    spend(cost, t);
+    spend(cost, t, 'stations');
     if (moved.length) ui.toast(`${moved.join(' and ')} rebuilt out of the way.`);
     if (tiles.length) redrawTiles(tiles);
     syncStation(station);
@@ -641,7 +685,8 @@ async function main(): Promise<void> {
       year: yearOf(startYear, trains.day),
       yearIndex: yearIdx(),
       playerHome: home ?? { x: 0, y: 0 },
-      companies,
+      // Railroads that have been bought out are no longer traded.
+      companies: companies.filter((c) => c.id === 0 || !rivalById(c.id)?.gone),
       price: priceOf,
       accepts: (st: Station, cargo: CarType) => economy.report(st).accepts.includes(cargo),
       ...(settings.events ? { industryPrice: (i: Industry) => industryPrice(i, economy, 1), industryTrade: (i: Industry) => yearlyShare(i, economy) } : {}),
@@ -879,6 +924,9 @@ async function main(): Promise<void> {
     return null;
   }
 
+  /** The station a first click of Remove asked about, and until when a second click removes it. */
+  let removing: { id: number; until: number } | null = null;
+
   function demolish(t: Tile): void {
     if (world.foreign(world.idx(t.x, t.y), 0)) {
       ui.toast(`That belongs to the ${rivalById(world.owner[world.idx(t.x, t.y)])?.name ?? 'another railroad'}.`);
@@ -891,6 +939,14 @@ async function main(): Promise<void> {
         ui.toast(why + '.');
         return;
       }
+      // A station is too dear to lose to one stray click: the first click asks, the second removes.
+      if (removing?.id !== st.id || performance.now() > removing.until) {
+        removing = { id: st.id, until: performance.now() + 6000 };
+        const back = stationRefund(st);
+        ui.toast(`Remove ${st.name}? ${back ? `You get ${money(back)} back, 30% of what it cost` : 'It was free, so nothing comes back'}. Click it again to remove it.`);
+        return;
+      }
+      removing = null;
       earn(removeStation(world, st), t);
       play('remove');
       dropStation(st);
@@ -909,9 +965,22 @@ async function main(): Promise<void> {
       ui.toast('A train has this track booked. Wait for it to pass.');
       return;
     }
+    // A station must keep a track into it.
+    if (world.tracksAt(t.x, t.y) <= 1)
+      for (let d = 0; d < 8; d++) {
+        if (!(world.track[i] & (1 << d))) continue;
+        const n = world.stationAt(t.x + DX[d], t.y + DY[d]);
+        const mask = n ? world.track[world.idx(n.x, n.y)] : 0;
+        if (n && (mask & (mask - 1)) === 0) {
+          ui.toast(`That is the only track into ${n.name}. Remove the station first.`);
+          return;
+        }
+      }
+    const paid = !freeTrack.has(i);
     const { refund, tiles } = removeAt(world, t.x, t.y);
+    if (!world.track[i]) freeTrack.delete(i);
     play('remove', 1, 0.8);
-    earn(refund, t);
+    earn(paid ? refund : 0, t);
     redrawTiles(tiles);
     refresh();
   }
@@ -933,7 +1002,7 @@ async function main(): Promise<void> {
       cash: state.cash,
       spent: state.spent,
       view: { x: iso(view.goal.x, view.goal.z)[0], y: iso(view.goal.x, view.goal.z)[1], zoom: state.zoom },
-      extra: { warned: [...warned], goals, scored, autoYears, news: news.toSave(), came: needs.toSave(), view3d: { x: view.goal.x, y: view.goal.z } },
+      extra: { homeMarked: true, freeTrack: [...freeTrack], warned: [...warned], goals, scored, autoYears, news: news.toSave(), came: needs.toSave(), view3d: { x: view.goal.x, y: view.goal.z } },
     };
   }
 
@@ -946,11 +1015,16 @@ async function main(): Promise<void> {
   function autoSave(): void {
     if (!worthSaving()) return;
     const err = autosave(makeSave());
-    if (err && !saveFailed) {
-      saveFailed = true;
-      ui.toast(`Autosave failed. ${err}`);
-    }
+    // The mark in the top bar stays for as long as the game is not being saved.
+    saveWarn.hidden = !err;
+    if (err && !saveFailed) ui.toast(`Autosave failed. ${err}`);
+    saveFailed = !!err;
   }
+  const saveWarn = document.getElementById('savewarn')!;
+  saveWarn.addEventListener('click', () => {
+    panels.showMenu();
+    saveWarn.blur();
+  });
   window.addEventListener('pagehide', autoSave);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') autoSave();
@@ -1283,7 +1357,16 @@ async function main(): Promise<void> {
 
   function refresh(): void {
     const h = state.hover;
-    state.plan = state.tool === 'track' && state.anchor && h && canBuildHere() ? planPath(world, state.anchor, h, opts, state.lastDir) : null;
+    state.plan = state.tool === 'track' && state.anchor && h && canBuildHere() ? planPath(world, state.anchor, h, opts, state.lastDir, pickShape) : null;
+    // A branch must be one your trains can turn onto. Trains turn at most 90° on a square, so a branch that leaves
+    // the wrong way (or off a dead end) would be track no train could reach: refuse it and say which way works.
+    if (state.plan && !state.plan.blocked && state.lastDir === null) {
+      const why = unreachableBranch(state.plan);
+      if (why) {
+        state.plan.blocked = why;
+        state.plan.blockedAt = { x: state.plan.steps[0].nx, y: state.plan.steps[0].ny };
+      }
+    }
 
     overlay.clear();
     const px = view.unitsPerPixel;
@@ -1647,7 +1730,10 @@ async function main(): Promise<void> {
         else setTool('look');
         break;
       case 'b':
-        if (!settings.trestles) break;
+        if (!settings.trestles) {
+          ui.toast('Every bridge is stone in this game. Wooden trestles are an extra you switch on when starting a new game.');
+          break;
+        }
         opts.bridge = opts.bridge === 'wooden' ? 'stone' : 'wooden';
         ui.toast(`Bridges: ${opts.bridge}.`);
         refresh();
@@ -2103,4 +2189,10 @@ async function main(): Promise<void> {
   (window as unknown as { __game: unknown }).__game = { world, trains, economy, state, view, power, redrawTiles, syncStation, applyCam, setZoom, centreOn, panels, rivals, runRivals, drainEconomy, stepGame, company, spend, news, auto, auctionPatent, handleNews };
 }
 
-main();
+main().catch((e) => {
+  console.error(e);
+  const shell = document.getElementById('shell')!;
+  shell.hidden = false;
+  shell.innerHTML = `<div class="shellbox"><h1>Steel &amp; Steam</h1><p>That game could not be opened: ${e instanceof Error && /save/i.test(e.message) ? e.message.replace(/[<>&]/g, '') : 'something in it is damaged'}. Your other saves are untouched.</p><div class="btnrow"><button class="primary" id="bootback">Back to the title screen</button></div></div>`;
+  document.getElementById('bootback')!.addEventListener('click', () => (location.href = location.pathname));
+});

@@ -158,6 +158,8 @@ export interface Plan {
   tunnelTiles: number;
   steep: number;
   sharpCurve: boolean;
+  /** The line leaves existing track by a turn of more than 90°: trains can take it only at a station. */
+  sharpStart?: boolean;
   /** Industries in the way, rebuilt nearby for a fee (included in total). */
   moves: Move[];
   /** Tracks picked where the plan starts from, or runs into, the end of a double line (lanes.ts, isLineEnd). */
@@ -211,11 +213,15 @@ export function planPath(
   to: Tile,
   opts: BuildOptions,
   prevDir: number | null = null,
+  /** Marks a shape of line to avoid where the other shape will do (one no train could turn onto). */
+  worse?: (p: Plan) => boolean,
 ): Plan {
   const straightFirst = prevDir !== null && !isDiagonal(prevDir);
   const preferred = planShape(world, from, to, opts, prevDir, straightFirst);
   const other = planShape(world, from, to, opts, prevDir, !straightFirst);
   if (!!preferred.blocked !== !!other.blocked) return preferred.blocked ? other : preferred;
+  if (!preferred.blocked && !!preferred.sharpStart !== !!other.sharpStart) return preferred.sharpStart ? other : preferred;
+  if (!preferred.blocked && worse && worse(preferred) !== worse(other)) return worse(preferred) ? other : preferred;
   return other.total < preferred.total ? other : preferred;
 }
 
@@ -306,9 +312,22 @@ function planShape(
       break;
     }
 
+    const existing = world.hasSegment(x, y, d);
+    // Trains turn at most 90° on a square, except at a station, where they can run round (pathfind.ts).
+    if (!existing && !world.stationId[world.idx(x, y)]) {
+      const mask = world.track[world.idx(x, y)];
+      const arms = [0, 1, 2, 3, 4, 5, 6, 7].filter((a) => mask & (1 << a));
+      if (prev !== null && turnSize(prev, d) > 2) {
+        plan.blocked = 'Too sharp a turn: no train could take it. Curve round more gently';
+        plan.blockedAt = { x: nx, y: ny };
+        break;
+      }
+      // Leaving existing track that sharply is allowed (a station may be meant for that square), but the
+      // other shape of line is tried first, and the player is told.
+      if (prev === null && arms.length > 0 && !arms.some((a) => turnSize(opposite(a), d) <= 2)) plan.sharpStart = true;
+    }
     const kindA = kindFor(world, x, y, opts);
     const kindB = kindFor(world, nx, ny, opts);
-    const existing = world.hasSegment(x, y, d);
     const steep = isSteep(world, x, y, kindA, nx, ny, kindB);
     const cost = existing ? 0 : segmentCost(world, x, y, kindA, nx, ny, kindB, d, opts.owner ?? 0);
     if (prev !== null && turnSize(prev, d) >= 2) plan.sharpCurve = true;

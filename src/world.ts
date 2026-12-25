@@ -84,6 +84,8 @@ export interface Station {
   town: string | null;
   /** The industry an annex serves. */
   industryId: number | null;
+  /** The free home terminal: nothing was paid for it, so removing it refunds nothing. */
+  free?: boolean;
   /** A maintenance shop: trains calling here are serviced (the breakdowns setting). */
   shop?: boolean;
   /** The railroad that owns it: 0 is the player, 1 to 3 the rivals. Missing means 0. */

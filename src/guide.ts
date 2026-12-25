@@ -19,17 +19,23 @@ const own = (w: World): World['stations'] => w.stations.filter((s) => ownerOf(s)
 const STEPS: Step[] = [
   {
     text: 'Lay track to the next town',
-    how: 'Press T. Click the end of your line, then click along the way. Right-click when you get there.',
+    how: 'Press T. Click the end of your line, then click along the way, ending on dry land beside the town. Right-click when you get there.',
     page: 'track',
     done: (w) => {
-      // More track of your own than the short piece the home terminal comes with.
-      let n = 0;
-      for (let i = 0; i < w.track.length && n < 20; i++) if (w.track[i] && w.owner[i] === 0) n++;
-      return n >= 20;
+      // Your track has come within reach of a town you have no station in (or you have stations in two places already).
+      const mine = own(w);
+      if (new Set(mine.map((s) => s.town ?? s.name)).size > 1) return true;
+      const have = new Set(mine.map((s) => s.town));
+      for (let i = 0; i < w.track.length; i++) {
+        if (!w.track[i] || w.owner[i] !== 0) continue;
+        const c = w.nearestCity(i % w.w, Math.floor(i / w.w), 3);
+        if (c && !have.has(c.name)) return true;
+      }
+      return false;
     },
   },
   { text: 'Build a depot there', how: 'Press S and click your track in or beside the town.', page: 'stations', done: (w) => own(w).some((s) => s.town && s.kind === 'depot') || own(w).filter((s) => s.town).length > 1 },
-  { text: 'Buy a train', how: 'Click the depot, then “Buy a train here”. Passengers and mail are a safe start.', page: 'buy', done: (_w, t) => t.trains.some((x) => x.owner === 0) },
+  { text: 'Buy a train', how: 'Click the depot, then “Buy a train here”, pick an engine, and press “Buy train” at the bottom. Passengers and mail are a safe start.', page: 'buy', done: (_w, t) => t.trains.some((x) => x.owner === 0) },
   { text: 'Earn your first fare', how: 'Speed up time with 2× or 4×, and watch the train arrive.', page: 'paid', done: (_w, _t, e) => e.yearly.some((y) => y.income > 0) },
   {
     text: 'Haul some freight',

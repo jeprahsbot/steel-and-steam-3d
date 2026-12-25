@@ -5,11 +5,15 @@ import type { Company } from './finance';
 import type { Economy } from './economy';
 import { TYCOONS, type Rival } from './rivals';
 import { DEFAULT_SETTINGS, type GameSettings } from './settings';
+import { LEVELS } from './rates';
 import type { TrainSystem } from './trains';
 import type { World } from './world';
 
-/** Raise when an old save can no longer be read as it is; add a step to `migrate`. */
-export const SAVE_VERSION = 1;
+/**
+ * Raise when an older build could no longer read a save written by this one.
+ * 2: trains keep their paths in a short form (trains.ts reads both forms, so version 1 saves still load).
+ */
+export const SAVE_VERSION = 2;
 
 const LAYERS = ['terrain', 'track', 'kind', 'stationId', 'industryId', 'lanes', 'crossover', 'single', 'join', 'owner'] as const;
 
@@ -93,6 +97,49 @@ export function unpackRival(s: SavedRival, company: Company): Rival {
   return { ...s, tycoon, company, failed: new Set(s.failed) };
 }
 
+/** The parts every save has, so a damaged file is refused before the running game is left. */
+function wellFormed(d: SaveData): boolean {
+  const list = Array.isArray;
+  const obj = (v: unknown): boolean => !!v && typeof v === 'object';
+  const t = d.trains as { day?: unknown; trains?: unknown };
+  const w = d.world as Partial<SaveData['world']>;
+  const e = d.economy as { waiting?: unknown } | undefined;
+  return (
+    Number.isFinite(d.cash) &&
+    Number.isFinite(t.day) &&
+    list(t.trains) &&
+    t.trains.every((x) => obj(x) && list(x.route) && list(x.cars) && list(x.loads) && obj(x.at) && list(x.booked)) &&
+    obj(w.layers) &&
+    list(w.cities) &&
+    list(w.industries) &&
+    list(w.stations) &&
+    obj(e) &&
+    obj(e!.waiting) &&
+    obj(d.player) &&
+    list(d.rivals) &&
+    Number.isInteger(d.settings.level) &&
+    d.settings.level >= 0 &&
+    d.settings.level < LEVELS.length &&
+    Number.isFinite(d.settings.startYear) &&
+    Number.isFinite(d.settings.endYear)
+  );
+}
+
+/**
+ * Names in a save (stations, towns, railroads, groups) are shown on screen, and a save can come from
+ * someone else. No name needs the characters that start markup, so they are taken out of every text.
+ */
+function plainText<T>(v: T): T {
+  if (typeof v === 'string') return v.replace(/[<>"`]/g, '') as T;
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) v[i] = plainText(v[i]);
+  } else if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    for (const k of Object.keys(o)) o[k] = plainText(o[k]);
+  }
+  return v;
+}
+
 /** Reads and checks a save's text. Throws an Error with a message for the player. */
 export function parseSave(text: string): SaveData {
   let d: SaveData;
@@ -105,5 +152,6 @@ export function parseSave(text: string): SaveData {
   if (d.version > SAVE_VERSION) throw new Error('This save is from a newer version of the game.');
   d.settings = { ...DEFAULT_SETTINGS, ...d.settings };
   d.extra ??= {};
-  return d;
+  if (!wellFormed(d)) throw new Error('This save is damaged: part of it is missing.');
+  return plainText(d);
 }

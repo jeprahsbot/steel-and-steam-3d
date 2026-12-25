@@ -50,11 +50,11 @@ export const CHAPTERS: Chapter[] = [
             <li><b>Zoom in.</b> Press <kbd>3</kbd>. You can only build at zoom 3 or closer.</li>
             <li><b>Lay the track.</b> Press <kbd>T</kbd>, click the end of your line, then click along the way to the other town. The price shows before you click. Right-click to stop.</li>
             <li><b>Build a depot there.</b> Press <kbd>S</kbd> and click your new track in or beside the town.</li>
-            <li><b>Buy a train.</b> The depot's window opens by itself. Choose <b>Buy a train here</b>. A passenger coach or two and a mail van are a safe start. Check that both towns are on its list of stops.</li>
+            <li><b>Buy a train.</b> The depot's window opens by itself. Choose <b>Buy a train here</b>. A passenger coach or two and a mail van are a safe start. Press <b>Buy train</b> at the bottom, then check that both towns are on its list of stops.</li>
             <li><b>Watch it earn.</b> Speed up time with <b>2×</b> or <b>4×</b> at the top. You are paid each time the train unloads.</li>
           </ol>
           ${show('track', 'Start laying track')}
-          ${tip('Made a mistake laying track? <kbd>Z</kbd> takes back the last piece for a full refund.')}`,
+          ${tip('Made a mistake laying track? Before you right-click to finish the line, <kbd>Z</kbd> takes back the last piece for a full refund. After that, use Remove (<kbd>D</kbd>).')}`,
         next: ['screen', 'needs', 'aim'],
       },
       {
@@ -106,8 +106,8 @@ export const CHAPTERS: Chapter[] = [
           <table class="how">
             <tr><th>Move the map</th><td>Two fingers on the trackpad, the mouse wheel, the arrow keys, or drag. With a building tool in hand, drag with the right button.</td></tr>
             <tr><th>Zoom</th><td>Pinch, or <kbd>Ctrl</kbd> and the mouse wheel, or keys <kbd>1</kbd> to <kbd>5</kbd></td></tr>
-            <tr><th>Next or last train</th><td><kbd>]</kbd> and <kbd>[</kbd></td></tr>
-            <tr><th>Next or last station</th><td><kbd>}</kbd> and <kbd>{</kbd></td></tr>
+            <tr><th>Next or previous train</th><td><kbd>]</kbd> and <kbd>[</kbd></td></tr>
+            <tr><th>Next or previous station</th><td><kbd>}</kbd> and <kbd>{</kbd></td></tr>
             <tr><th>Look at something</th><td>Press <kbd>Esc</kbd> until you are back in Look mode, then click a town, station, train or industry.</td></tr>
           </table>`,
         next: ['keys'],
@@ -139,7 +139,8 @@ export const CHAPTERS: Chapter[] = [
             <li>If an industry is in the way, it is rebuilt nearby for a fee: ${price('small')} for a small one, ${price('medium')} medium, ${price('large')} large.</li>
           </ul>
           <h3>Taking track up</h3>
-          <p><kbd>Z</kbd> takes back the piece you just laid for a full refund. The Remove tool, <kbd>D</kbd>, pulls up any square of your track for 30% of its price.</p>
+          <p>While you are still laying a line, <kbd>Z</kbd> takes back the piece you just laid for a full refund; once you right-click to finish, it is too late. The Remove tool, <kbd>D</kbd>, pulls up any square of your track for 30% of its price. Removing a station asks for a second click, and gives 30% back too.</p>
+          <p>Trains can't turn sharper than a right angle on one square, except at a station. The game won't lay a sharper turn in the middle of a line, and where a new branch leaves your track it tells you which trains will be able to turn onto it.</p>
           ${show('track', 'Lay track now')}`,
         next: ['double', 'costs', 'stations'],
       },
@@ -156,7 +157,7 @@ export const CHAPTERS: Chapter[] = [
           </table>
           <p>Shaded squares show what it will serve. You can build a station before the line reaches it: it brings a short piece of track with it.</p>
           <h3>Upgrades</h3>
-          <p>Click a depot to upgrade it. The bonuses count at both ends of a trip.</p>
+          <p>Click a depot to upgrade it. A trip's bonus is the average of its two ends: +25% with a station at both, half that with a station at only one.</p>
           <table class="grid">
             <tr><th></th><th>Most tracks</th><th>Pay</th><th>Price</th></tr>
             <tr><th>Depot</th><td>2</td><td>normal</td><td>${price('depot')}</td></tr>
@@ -254,6 +255,7 @@ export const CHAPTERS: Chapter[] = [
           <h3>What the message means</h3>
           <dl class="fix">
             <dt>“No track to…”</dt><dd>The line has a gap, or was never joined up. Zoom in, follow it to the gap, and lay the missing piece.</dd>
+            <dt>“Too sharp a turn on the way to…”</dt><dd>The rails are joined, but somewhere a junction faces the wrong way: the train would have to double back on itself. Zoom in on the junctions along the way. Lay a short curve that joins the two lines the other way round, or put a station on the junction square, where trains can turn round.</dd>
             <dt>“Its track doesn't join the one it needs”</dt><dd>The train is on the wrong side of a double line. Add a ${go('double', 'crossover')} before the junction.</dd>
             <dt>“Nothing here fills its cars”</dt><dd>It is waiting for a cargo this place doesn't make. Change its cars, or change the stop from Wait for full to Stop.</dd>
             <dt>“Waiting for the line to clear”</dt><dd>Too many trains on one track. Add ${go('double', 'double track')}, or more platform tracks at the station.</dd>
@@ -450,7 +452,7 @@ export const CHAPTERS: Chapter[] = [
           <h3>When you start a game</h3>
           <ul>
             <li><b>Level.</b> Five of them, from Fireman to President. Harder ones cost more and pay less, but multiply your score.</li>
-            <li><b>Wooden trestles.</b> A third of the price of a stone bridge, but a spring flood can take one, and any train on it. <kbd>B</kbd> switches between them.</li>
+            <li><b>Wooden trestles.</b> A third of the price of a stone bridge, but a spring flood can take one, and any train on it. <kbd>B</kbd> switches between them (it does nothing unless this extra is on).</li>
             <li><b>Breakdowns.</b> Trains stop now and then. Add a maintenance shop to a depot to service every train that calls.</li>
             <li><b>Heritage steam.</b> From 1986, passengers pay two and a half times the fare to ride behind a steam engine.</li>
             <li><b>Bonds.</b> Lets you borrow money.</li>
@@ -480,9 +482,9 @@ export const CHAPTERS: Chapter[] = [
               <tr><td><kbd>A</kbd></td><td>Double track, crossovers</td></tr>
               <tr><td><kbd>S</kbd></td><td>Station</td></tr>
               <tr><td><kbd>D</kbd></td><td>Remove</td></tr>
-              <tr><td><kbd>Z</kbd></td><td>Take back the last piece</td></tr>
+              <tr><td><kbd>Z</kbd></td><td>Take back the last piece, while laying a line</td></tr>
               <tr><td><kbd>U</kbd></td><td>Over or through mountains</td></tr>
-              <tr><td><kbd>B</kbd></td><td>Wooden or stone bridges</td></tr>
+              <tr><td><kbd>B</kbd></td><td>Wooden or stone bridges (with the trestles extra)</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>Stop, close, back to Look</td></tr></table>
             <table><caption>See</caption>
               <tr><td><kbd>K</kbd></td><td>Cargo tags</td></tr>
@@ -498,8 +500,8 @@ export const CHAPTERS: Chapter[] = [
               <tr><td><kbd>1</kbd> to <kbd>5</kbd></td><td>Zoom</td></tr>
               <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>Zoom in, out</td></tr>
               <tr><td>Arrows</td><td>Move the map</td></tr>
-              <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Last, next train</td></tr>
-              <tr><td><kbd>{</kbd> <kbd>}</kbd></td><td>Last, next station</td></tr>
+              <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Previous, next train</td></tr>
+              <tr><td><kbd>{</kbd> <kbd>}</kbd></td><td>Previous, next station</td></tr>
               <tr><td><kbd>M</kbd></td><td>Menu</td></tr>
               <tr><td><kbd>V</kbd></td><td>Sound</td></tr></table>
           </div>`,

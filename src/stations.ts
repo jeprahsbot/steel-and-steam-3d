@@ -250,6 +250,7 @@ export function stationValue(kind: StationKind): number {
 }
 
 export function stationRefund(station: Station): number {
+  if (station.free) return 0;
   return Math.round(stationValue(station.kind) * STATION_REFUND_RATE);
 }
 
@@ -308,6 +309,7 @@ export function placeHome(world: World, townName: string, owner = 0): Station | 
         }
         const { station } = buildStation(world, at.x, at.y, owner);
         station.kind = 'terminal';
+        station.free = true;
         const moves = groundMoves(world, station, 0, MAX_PLATFORMS.terminal);
         if (typeof moves !== 'string') applyMoves(world, moves);
         world.lanes[world.idx(at.x, at.y)] = MAX_PLATFORMS.terminal;

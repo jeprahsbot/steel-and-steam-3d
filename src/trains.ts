@@ -24,7 +24,7 @@ import { RATES } from './rates';
 import { STATION_TYPES } from './stations';
 import { CLIMB_SPEED, TURN_SPEED } from './track';
 import { assignTracks, standPoint, trackPoint, type LaneRun } from './lanes';
-import { World, turnSize, type Station, type Tile } from './world';
+import { DX, DY, World, turnSize, type Station, type Tile } from './world';
 
 export interface RouteStop {
   stationId: number;
@@ -111,6 +111,38 @@ export interface Train {
   pricePaid: number;
 }
 
+/** A path in a save: where it starts and the direction of each step. */
+interface PackedPath {
+  x: number;
+  y: number;
+  d: string;
+  c0: number;
+  len: number;
+}
+interface PackedRun {
+  i: string;
+  o: string;
+}
+export type SavedTrain = Omit<Train, 'path' | 'run'> & { path: Path | PackedPath | null; run: LaneRun | PackedRun | null };
+
+function packPath(p: Path | null): PackedPath | null {
+  return p && { x: p.tiles[0].x, y: p.tiles[0].y, d: p.dirs.join(''), c0: p.cum[0], len: p.length };
+}
+function unpackPath(p: Path | PackedPath | null): Path | null {
+  if (!p || 'tiles' in p) return p;
+  const dirs = [...p.d].map(Number);
+  const tiles: Tile[] = [{ x: p.x, y: p.y }];
+  const cum = [p.c0];
+  for (const d of dirs) {
+    const last = tiles[tiles.length - 1];
+    tiles.push({ x: last.x + DX[d], y: last.y + DY[d] });
+    cum.push(cum[cum.length - 1] + (d % 2 ? Math.SQRT2 : 1));
+  }
+  return { tiles, dirs, cum, length: p.len };
+}
+const packRun = (r: LaneRun | null): PackedRun | null => r && { i: r.inT.join(''), o: r.outT.join('') };
+const unpackRun = (r: LaneRun | PackedRun | null): LaneRun | null => (!r || 'inT' in r ? r : { inT: [...r.i].map(Number), outT: [...r.o].map(Number) });
+
 export interface Vehicle {
   /** Centre in tile units. */
   x: number;
@@ -167,14 +199,15 @@ export class TrainSystem {
   ) {}
 
   toSave() {
-    return { day: this.day, nextId: this.nextId, seed: this.seed, trains: this.trains };
+    // Paths and track choices are most of a save's size, so they are kept in a short form.
+    return { day: this.day, nextId: this.nextId, seed: this.seed, trains: this.trains.map((t): SavedTrain => ({ ...t, path: packPath(t.path), run: packRun(t.run) })) };
   }
 
-  fromSave(s: { day: number; nextId: number; seed?: number; trains: Train[] }): void {
+  fromSave(s: { day: number; nextId: number; seed?: number; trains: (Train | SavedTrain)[] }): void {
     this.seed = s.seed ?? 1;
     this.day = s.day;
     this.nextId = s.nextId;
-    this.trains = s.trains;
+    this.trains = s.trains.map((t) => ({ ...t, path: unpackPath(t.path), run: unpackRun(t.run) }));
     this.booked.clear();
     for (const t of this.trains) {
       t.serviced ??= t.boughtDay;
@@ -487,7 +520,8 @@ export class TrainSystem {
     let path = findPath(world, t.at, t.heading, st);
     if (!path) {
       this.stopWaiting(t);
-      t.status = `No track to ${st.name}`;
+      // The rails may be there but turn too sharply somewhere: a junction that faces the wrong way.
+      t.status = findPath(world, t.at, null, st, undefined, true) ? `Too sharp a turn on the way to ${st.name}` : `No track to ${st.name}`;
       t.problem = true;
       t.wait = RETRY_DAYS;
       return;
