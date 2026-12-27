@@ -14,8 +14,8 @@ import { iso } from './iso';
 import { generateWorld, toLonLat, toTile } from './mapgen';
 import { Panels, trainName } from './panels';
 import { CARS, MAX_STOPS, SELL_RATE, bestLoco, locoById, newLocosIn, powerOf, showroom, trainPrice, type CarType } from './rolling';
-import { STATION_TYPES, annexSpot, buildStation, checkStation, checkUpgrade, placeHome, removeStation, servesText, stationPrice, stationRefund, upgradeInWorld } from './stations';
-import { branchTrackIn, canCrossover, isLineEnd, nearestTrack, primaryMask, trackLine } from './lanes';
+import { STATION_AXIS_NAMES, STATION_TYPES, groundMoves, annexSpot, buildStation, checkStation, checkUpgrade, placeHome, removeStation, servesText, stationPrice, stationRefund, upgradeInWorld } from './stations';
+import { MAX_PLATFORMS, branchTrackIn, canCrossover, isLineEnd, nearestTrack, primaryMask, trackLine } from './lanes';
 import { INDUSTRY_SIZE_NAMES, TOWN_SIZES, industriesOf, sizeName, townTiles } from './towns';
 import { T, TERRAIN } from './terrain';
 import { CROSSOVER_COST, MAX_OPEN_WATER_SPAN, stepSpeeds, buildDouble, buildPlan, checkCrossover, extraTrackPrice, maxTracks, planDouble, planPath, removalRefund, removeAt, rememberPlan, tilePrice, toggleCrossover, undoPlan, untouched, type BuildOptions, type Plan, type Undo } from './track';
@@ -94,6 +94,14 @@ async function main(): Promise<void> {
   const home = saved ? (world.stations.find((s) => ownerOf(s) === 0 && s.town === homeName) ?? homeCity ?? null) : placeHome(world, homeName);
   // Saves from before the home terminal was marked as free: it is the terminal in the home town.
   if (saved && !saved.extra.homeMarked && home && 'kind' in home && home.kind === 'terminal') home.free = true;
+  // Saves from before upgrades laid every platform track: stations and terminals get the rest now, where nothing stands in the way.
+  if (saved)
+    for (const st of world.stations) {
+      const max = MAX_PLATFORMS[st.kind];
+      if ((st.kind !== 'station' && st.kind !== 'terminal') || world.tracksAt(st.x, st.y) >= max) continue;
+      const moves = groundMoves(world, st, 0, max);
+      if (Array.isArray(moves) && !moves.length) world.lanes[world.idx(st.x, st.y)] = max;
+    }
   /** Squares of the free starting track: taking them up refunds nothing. */
   const freeTrack = new Set<number>((saved?.extra.freeTrack as number[] | undefined) ?? []);
   if (!saved) for (let i = 0; i < world.track.length; i++) if (world.track[i] && world.owner[i] === 0) freeTrack.add(i);
@@ -144,6 +152,8 @@ async function main(): Promise<void> {
     zoom: 2,
     speed: 1,
     anchor: null as Tile | null,
+    /** Which way a station on open ground lies (an entry of STATION_AXES); null lets the game choose. R turns it. */
+    stationAxis: null as number | null,
     anchorJustSet: false,
     /** The track picked at the end of a double line, for the anchor and for the square under the pointer. */
     anchorTrack: null as number | null,
@@ -607,7 +617,7 @@ async function main(): Promise<void> {
 
   function placeStation(at: Tile): void {
     const t = annexSpot(world, at.x, at.y);
-    const check = checkStation(world, t.x, t.y);
+    const check = checkStation(world, t.x, t.y, 0, state.stationAxis);
     if (!check.ok) {
       ui.toast(check.reason + '.');
       return;
@@ -617,7 +627,7 @@ async function main(): Promise<void> {
       return;
     }
     const moved = check.moves.map((m) => m.ind.name).concat(check.track?.moves.map((m) => m.ind.name) ?? []);
-    const { station, cost, tiles } = buildStation(world, t.x, t.y);
+    const { station, cost, tiles } = buildStation(world, t.x, t.y, 0, state.stationAxis);
     play('build');
     spend(cost, t, 'stations');
     if (moved.length) ui.toast(`${moved.join(' and ')} rebuilt out of the way.`);
@@ -1424,9 +1434,14 @@ async function main(): Promise<void> {
     let stationCheck: ReturnType<typeof checkStation> | null = null;
     if (state.tool === 'station' && h && canBuildHere() && world.inBounds(h.x, h.y)) {
       const spot = annexSpot(world, h.x, h.y);
-      stationCheck = checkStation(world, spot.x, spot.y);
+      stationCheck = checkStation(world, spot.x, spot.y, 0, state.stationAxis);
       if (spot.x !== h.x || spot.y !== h.y) overlay.fill(spot.x, spot.y, 0x8cf29e, 0.5);
       if (stationCheck.ok) {
+        // The way it will lie: the square it stands on and the track it brings.
+        if (stationCheck.track) {
+          overlay.fill(stationCheck.track.from.x, stationCheck.track.from.y, 0x8cf29e, 0.55);
+          for (const s of stationCheck.track.steps) overlay.fill(s.nx, s.ny, 0x8cf29e, 0.55);
+        }
         const site = stationCheck.site;
         shadeServed(servedTiles(site.kind === 'depot' ? site.town : null, site.kind === 'annex' ? site.industry.id : null), 0xffd24a);
       }
@@ -1497,14 +1512,14 @@ async function main(): Promise<void> {
             ? `Depot for ${site.town.name} (${sizeName(site.town.size).toLowerCase()})`
             : `Annex for ${site.industry.name}`;
         ui.planInfo(
-          `<span class="${afford ? 'ok' : 'bad'}">${what}: ${money(stationCheck.cost)}</span> · supplies ${sup.join(', ') || 'nothing'} · accepts ${acc.join(', ') || 'nothing'} · click to build${afford ? '' : ' · <span class="bad">not enough cash</span>'}`,
+          `<span class="${afford ? 'ok' : 'bad'}">${what}: ${money(stationCheck.cost)}</span> · supplies ${sup.join(', ') || 'nothing'} · accepts ${acc.join(', ') || 'nothing'} · ${stationCheck.track ? `lies ${state.stationAxis === null ? 'the cheapest way' : STATION_AXIS_NAMES[state.stationAxis]}, <b>R</b> turns it` : 'follows the track here'} · click to build${afford ? '' : ' · <span class="bad">not enough cash</span>'}`,
         );
         tag = money(stationCheck.cost);
         tagCls = afford ? 'ok' : 'bad';
       } else if (stationCheck && !stationCheck.ok) {
         ui.planInfo(`<span class="bad">${stationCheck.reason}.</span>`);
       } else {
-        ui.planInfo('Station: click your track in or beside a town for a depot (' + money(stationPrice('depot')) + '), or next to a mine, farm, camp or well for an annex (' + money(stationPrice('annex')) + ').');
+        ui.planInfo('Station: on open ground <b>R</b> turns it to face another way. Click your track in or beside a town for a depot (' + money(stationPrice('depot')) + '), or next to a mine, farm, camp or well for an annex (' + money(stationPrice('annex')) + ').');
       }
     } else if (state.tool === 'double') {
       if (dbl) {
@@ -1624,6 +1639,7 @@ async function main(): Promise<void> {
 
   let wheelAcc = 0;
   let wheelLock = 0;
+  let wheelAt = 0;
   canvas.addEventListener(
     'wheel',
     (e) => {
@@ -1639,12 +1655,17 @@ async function main(): Promise<void> {
         updateHover();
         return;
       }
-      wheelAcc += e.deltaY;
       const now = performance.now();
-      if (now < wheelLock || Math.abs(wheelAcc) < 12) return;
+      // A pinch has to be a deliberate one: it takes a fair squeeze to change level, a pause starts the count
+      // again, and levels follow one another no faster than about two a second. A mouse wheel still gives a level a notch.
+      if (now - wheelAt > 300) wheelAcc = 0;
+      wheelAt = now;
+      if (now < wheelLock) return;
+      wheelAcc += e.deltaY;
+      if (Math.abs(wheelAcc) < 45) return;
       setZoom(state.zoom + (wheelAcc < 0 ? 1 : -1), e.clientX, e.clientY);
       wheelAcc = 0;
-      wheelLock = now + 200;
+      wheelLock = now + 450;
     },
     { passive: false },
   );
@@ -1720,6 +1741,13 @@ async function main(): Promise<void> {
         panels.showCompany();
         break;
       case 'r':
+        if (state.tool === 'station') {
+          // Turns the station that is about to be built; after the fourth way, back to the game's choice.
+          state.stationAxis = state.stationAxis === null ? 0 : state.stationAxis === 3 ? null : state.stationAxis + 1;
+          ui.toast(state.stationAxis === null ? 'Station lies the cheapest way.' : `Station lies ${STATION_AXIS_NAMES[state.stationAxis]}.`);
+          updateHover();
+          break;
+        }
         panels.showCompetition();
         break;
       case 'p':

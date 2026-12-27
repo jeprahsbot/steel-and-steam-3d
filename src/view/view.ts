@@ -12,7 +12,7 @@ import { Heights } from './heights';
 import { lin, modelMaterial } from './kit3';
 import { Labels } from './labels';
 import { Tags } from './tags';
-import { SKY, SUN_DIR, makeRenderer, makeSun, skyReflection } from './light';
+import { DUSK, SKY, SUN_DIR, makeRenderer, makeSun, skyReflection } from './light';
 import { Overlay3 } from './overlay3';
 import { Scenery, eraOf } from './scenery';
 import { Smoke } from './smoke';
@@ -34,7 +34,7 @@ const LOW = (20 * Math.PI) / 180;
 const LOW_FAR = 64;
 
 interface Pose { x: number; z: number; wide: number; pitch: number }
-interface StationArt { st: Station; mesh: THREE.Mesh; lamps: THREE.Vector3[]; key: string }
+interface StationArt { st: Station; mesh: THREE.Mesh; lamps: THREE.Vector3[]; key: string; glow?: THREE.Mesh }
 
 export interface ViewHooks {
   /** The colour of a railroad (rivals only). */
@@ -74,6 +74,9 @@ export class View {
   private trackGroup = new THREE.Group();
   private stationGroup = new THREE.Group();
   private stations = new Map<number, StationArt>();
+  /** The lamplight that spills from a station's platforms at dusk. */
+  private glow = new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 });
+  private glowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private ribbon: THREE.Mesh | null = null;
   private ribbonStale = true;
   private ribbonWidth = { value: 1 };
@@ -431,6 +434,15 @@ export class View {
     }
     s.mesh.position.set(spot.x, spot.y, spot.z);
     s.mesh.rotation.y = spot.yaw;
+    if (!s.glow) {
+      s.glow = new THREE.Mesh(this.glowGeo, this.glow);
+      s.glow.renderOrder = 3;
+      this.stationGroup.add(s.glow);
+    }
+    const [lo, hi] = [Math.min(...tracks), Math.max(...tracks)];
+    s.glow.position.set(spot.x, spot.y + 0.058, spot.z).add(new THREE.Vector3(0, 0, (lo + hi) / 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), spot.yaw));
+    s.glow.rotation.y = spot.yaw;
+    s.glow.scale.set(len + 0.7, 1, hi - lo + 1.0);
     s.mesh.updateMatrixWorld();
     s.lamps = lampSpots(tracks, len).map((p) => new THREE.Vector3(...p).applyMatrix4(s.mesh.matrixWorld));
     const l = this.labels.station(st, (owner && this.hooks.color(owner)) || '#ffe08a');
@@ -443,6 +455,7 @@ export class View {
     if (s) {
       const ground = [st, ...stationGround(this.world, st)];
       this.stationGroup.remove(s.mesh);
+      if (s.glow) this.stationGroup.remove(s.glow);
       s.mesh.geometry.dispose();
       this.stations.delete(st.id);
       this.labels.dropStation(st.id);
@@ -648,6 +661,8 @@ export class View {
       fog.color.setHex(SKY).lerp(air.horizon, 0.5).multiplyScalar(bright);
       (this.scene.background as THREE.Color).setHex(SKY).lerp(lin(0x2a3640), Math.max(0, Math.min(1, (n.wide - 25) / 60))).multiplyScalar(bright);
     }
+    this.ground.uniforms.uSky.value.copy(air.horizon);
+    this.glow.opacity = DUSK.value * 0.85;
     this.ground.uniforms.uCloud.value = 0.2 * bright * (1 - Math.max(0, Math.min(1, (n.wide - 120) / 80)));
     if (run) this.ground.uniforms.uDrift.value.addScaledVector(WIND, dt);
 
@@ -801,6 +816,30 @@ function signTexture(color: string): THREE.Texture {
   g.fillStyle = '#1d1f24';
   g.fillRect(43, 34, 10, 24);
   g.fillRect(43, 64, 10, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A soft warm patch, brightest in the middle, for lamplight on the ground. */
+function glowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 64);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 64; x++) {
+      const [u, v] = [(x - 31.5) / 31.5, (y - 31.5) / 31.5];
+      // A rounded rectangle that fades to nothing at its edge.
+      const d = Math.pow(Math.pow(Math.abs(u), 4) + Math.pow(Math.abs(v), 4), 0.25);
+      const a = Math.max(0, 1 - d) ** 1.6;
+      const i = (y * 64 + x) * 4;
+      img.data[i] = 255 * a;
+      img.data[i + 1] = 200 * a;
+      img.data[i + 2] = 120 * a;
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

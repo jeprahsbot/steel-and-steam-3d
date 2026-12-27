@@ -44,11 +44,11 @@ export const CHAPTERS: Chapter[] = [
         sum: 'From an empty map to money coming in, in six steps.',
         also: 'begin tutorial how to play new start quick',
         body: `
-          <p>You start with money and a free terminal on a short piece of track in your home town, marked in gold on the map. Join it to another town, put a train on the line, and you are in business.</p>
+          <p>You start with money and a free terminal in your home town, with its platform tracks but no line yet, marked in gold on the map. Join it to another town, put a train on the line, and you are in business.</p>
           <ol class="steps">
             <li><b>Pick a town to reach.</b> Passengers pay by distance, so a good first town is about 50 km away or a little more. Click a town to see its size: a town, city or metropolis sends passengers, a village does not.</li>
             <li><b>Zoom in.</b> Press <kbd>3</kbd>. You can only build at zoom 3 or closer.</li>
-            <li><b>Lay the track.</b> Press <kbd>T</kbd>, click the end of your line, then click along the way to the other town. The price shows before you click. Right-click to stop.</li>
+            <li><b>Lay the track.</b> Press <kbd>T</kbd>, click the track at either end of your terminal, then click along the way to the other town. The price shows before you click. Right-click to stop.</li>
             <li><b>Build a depot there.</b> Press <kbd>S</kbd> and click your new track in or beside the town.</li>
             <li><b>Buy a train.</b> The depot's window opens by itself. Choose <b>Buy a train here</b>. A passenger coach or two and a mail van are a safe start. Press <b>Buy train</b> at the bottom, then check that both towns are on its list of stops.</li>
             <li><b>Watch it earn.</b> Speed up time with <b>2×</b> or <b>4×</b> at the top. You are paid each time the train unloads.</li>
@@ -155,9 +155,9 @@ export const CHAPTERS: Chapter[] = [
             <tr><th>In or beside a town</th><td>A <b>depot</b>, ${price('depot')}. It serves the whole town and all its industries, so you need only one a town.</td></tr>
             <tr><th>Beside a mine, farm, camp or well</th><td>An <b>annex</b>, ${price('annex')}. It serves that one place.</td></tr>
           </table>
-          <p>Shaded squares show what it will serve. You can build a station before the line reaches it: it brings a short piece of track with it.</p>
+          <p>Shaded squares show what it will serve. You can build a station before the line reaches it: it brings a short piece of track with it, and <kbd>R</kbd> turns it to face any of four ways before you click. On track already laid it follows the track.</p>
           <h3>Upgrades</h3>
-          <p>Click a depot to upgrade it. A trip's bonus is the average of its two ends: +25% with a station at both, half that with a station at only one.</p>
+          <p>Click a depot to upgrade it. An upgrade lays all the platform tracks the new level allows, at no extra charge. A trip's bonus is the average of its two ends: +25% with a station at both, half that with a station at only one.</p>
           <table class="grid">
             <tr><th></th><th>Most tracks</th><th>Pay</th><th>Price</th></tr>
             <tr><th>Depot</th><td>2</td><td>normal</td><td>${price('depot')}</td></tr>

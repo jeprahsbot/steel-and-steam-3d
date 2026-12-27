@@ -305,7 +305,7 @@ export class Panels {
                ? ` <span class="dim">${esc(more.blocked)}.</span>`
                : ''
        }</p>
-       ${up.ok ? `<div class="btnrow"><button data-up>Upgrade to a ${STATION_TYPES[up.to].name.toLowerCase()}, with one more platform track: ${money(up.cost)}</button></div>` : st.kind === 'terminal' ? '<p class="dim">Fully upgraded.</p>' : `<p class="${st.kind === 'annex' ? 'dim' : 'err'}">${esc(up.reason)}.</p>`}
+       ${up.ok ? `<div class="btnrow"><button data-up>Upgrade to a ${STATION_TYPES[up.to].name.toLowerCase()}, with all ${MAX_PLATFORMS[up.to]} platform tracks: ${money(up.cost)}</button></div>` : st.kind === 'terminal' ? '<p class="dim">Fully upgraded.</p>' : `<p class="${st.kind === 'annex' ? 'dim' : 'err'}">${esc(up.reason)}.</p>`}
        ${this.api.settings.breakdowns && st.kind !== 'annex' ? (st.shop ? '<p class="ok">Maintenance shop: every train that calls here is serviced.</p>' : `<div class="btnrow"><button data-shop title="Trains that call here are serviced, and break down far less">Add a maintenance shop: ${money(priced(SHOP_PRICE))}</button></div>`) : ''}
        ${st.kind === 'annex' ? '' : `<details><summary>What each level brings</summary>${ladder(st.kind)}</details>`}
        ${rep.town ? this.buildHtml(rep.town) : ''}
@@ -1400,5 +1400,5 @@ function ladder(kind: Station['kind']): string {
       ([k, cost, what], i) =>
         `<tr class="${i === at ? 'here' : i < at ? 'done' : ''}"><th>${i === at ? '▶ ' : i < at ? '✓ ' : ''}${STATION_TYPES[k].name}</th><td class="num">${cost}</td><td>${what}</td></tr>`,
     )
-    .join('')}</table><p class="dim">Bonuses count at both ends of a trip, averaged. Each upgrade lays one more platform track; you can lay more with the Double track tool, up to the level's limit. Trains share a station's platforms, each taking a free one where it can.</p>`;
+    .join('')}</table><p class="dim">Bonuses count at both ends of a trip, averaged. Each upgrade lays all the platform tracks its level allows; at a depot you can lay the second with the Double track tool, up to the level's limit. Trains share a station's platforms, each taking a free one where it can.</p>`;
 }

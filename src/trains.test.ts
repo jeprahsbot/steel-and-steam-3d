@@ -124,34 +124,30 @@ describe('stations', () => {
     expect(checkStation(world, 6, 5)).toMatchObject({ ok: false, reason: expect.stringMatching(/bridge/) });
   });
 
-  it('give a free home terminal with a short stretch of track', () => {
+  it('give a free home terminal with its platform tracks and no line', () => {
     const world = flat();
     world.setT(10, 5, T.Town);
     world.cities.push({ name: 'Ashby', x: 10, y: 5, size: 3 });
     const home = placeHome(world, 'Ashby')!;
     expect(home).toMatchObject({ kind: 'terminal', town: 'Ashby', x: 10, y: 5 });
-    expect(world.track[world.idx(7, 5)]).not.toBe(0);
-    expect(world.track[world.idx(13, 5)]).not.toBe(0);
-    // All six platform tracks laid, on a short double-track line.
+    // All six platform tracks laid, and nothing beyond the stubs they end on.
     expect(world.tracksAt(10, 5)).toBe(6);
-    expect(world.tracksAt(8, 5)).toBe(2);
+    expect(world.track[world.idx(8, 5)]).toBe(0);
+    expect(world.track[world.idx(12, 5)]).toBe(0);
   });
 
-  it('lay one more platform track with each upgrade, up to the level\'s limit', () => {
+  it('lay every platform track the new level allows with each upgrade', () => {
     const world = flat();
     lay(world, { x: 2, y: 5 }, { x: 8, y: 5 });
     const st = depot(world, 5, 5);
     expect(world.tracksAt(5, 5)).toBe(1);
     upgradeInWorld(world, st);
     expect(st.kind).toBe('station');
-    expect(world.tracksAt(5, 5)).toBe(2);
-    // Laid by hand up to the station's four, then no more.
-    buildDouble(world, planDouble(world, { x: 5, y: 5 }, { x: 5, y: 5 }));
-    buildDouble(world, planDouble(world, { x: 5, y: 5 }, { x: 5, y: 5 }));
     expect(world.tracksAt(5, 5)).toBe(4);
     expect(planDouble(world, { x: 5, y: 5 }, { x: 5, y: 5 }).blocked).not.toBeNull();
     upgradeInWorld(world, st);
-    expect(world.tracksAt(5, 5)).toBe(5);
+    expect(st.kind).toBe('terminal');
+    expect(world.tracksAt(5, 5)).toBe(6);
   });
 });
 

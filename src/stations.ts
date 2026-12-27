@@ -5,7 +5,7 @@ import { SCALE } from './units';
 import { INDUSTRY } from './cargo';
 import { priced } from './rates';
 import { MAX_LINE_TRACKS, MAX_PLATFORMS, stationGround } from './lanes';
-import { applyMoves, buildPlan, planMoves, planPath, rememberPlan, undoPlan, type Move, type Plan } from './track';
+import { applyMoves, buildPlan, planMoves, planPath, type Move, type Plan } from './track';
 import { townNear } from './towns';
 import { Kind, World, ownerOf, type City, type Industry, type Station, type StationKind, type Tile } from './world';
 
@@ -68,9 +68,12 @@ export function siteAt(world: World, x: number, y: number): Site | null {
  * with a short straight piece (one tile either side), the cheapest way that needs no
  * bridge or tunnel. The player then lays track to either end.
  */
-export function stubTrack(world: World, x: number, y: number, owner = 0): Plan | null {
+/** The four ways a station on open ground can lie, and their names. */
+export const STATION_AXES = [[1, 0], [1, 1], [0, 1], [1, -1]] as const;
+export const STATION_AXIS_NAMES = ['east to west', 'north-west to south-east', 'north to south', 'north-east to south-west'];
+export function stubTrack(world: World, x: number, y: number, owner = 0, axis: number | null = null): Plan | null {
   let best: Plan | null = null;
-  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+  for (const [dx, dy] of axis === null ? STATION_AXES : [STATION_AXES[axis]]) {
     const a = { x: x - dx, y: y - dy };
     const b = { x: x + dx, y: y + dy };
     if (!world.inBounds(a.x, a.y) || !world.inBounds(b.x, b.y)) continue;
@@ -86,7 +89,7 @@ export type StationCheck =
   | { ok: true; cost: number; site: Site; track: Plan | null; moves: Move[] }
   | { ok: false; reason: string };
 
-export function checkStation(world: World, x: number, y: number, owner = 0): StationCheck {
+export function checkStation(world: World, x: number, y: number, owner = 0, axis: number | null = null): StationCheck {
   if (!world.inBounds(x, y)) return { ok: false, reason: 'Off the map' };
   const existing = world.stationAt(x, y);
   if (existing) return { ok: false, reason: `${existing.name} is already here` };
@@ -94,8 +97,8 @@ export function checkStation(world: World, x: number, y: number, owner = 0): Sta
   if (world.foreign(i, owner)) return { ok: false, reason: "That's another railroad's track" };
   let track: Plan | null = null;
   if (!world.track[i]) {
-    track = stubTrack(world, x, y, owner);
-    if (!track) return { ok: false, reason: 'No room for a straight piece of track here' };
+    track = stubTrack(world, x, y, owner, axis);
+    if (!track) return { ok: false, reason: axis === null ? 'No room for a straight piece of track here' : 'No room for the station facing this way. Press R to turn it' };
   }
   if (world.kind[i] === Kind.WoodenBridge || world.kind[i] === Kind.StoneBridge)
     return { ok: false, reason: "Stations can't go on a bridge" };
@@ -177,8 +180,8 @@ export function annexSpot(world: World, x: number, y: number, owner = 0): Tile {
 }
 
 /** Builds a depot or annex. Throws if checkStation says no. */
-export function buildStation(world: World, x: number, y: number, owner = 0): { station: Station; cost: number; tiles: Tile[] } {
-  const check = checkStation(world, x, y, owner);
+export function buildStation(world: World, x: number, y: number, owner = 0, axis: number | null = null): { station: Station; cost: number; tiles: Tile[] } {
+  const check = checkStation(world, x, y, owner, axis);
   if (!check.ok) throw new Error(check.reason);
   const { site } = check;
   const tiles = check.track ? buildPlan(world, check.track).tiles : [];
@@ -207,25 +210,26 @@ export function buildStation(world: World, x: number, y: number, owner = 0): { s
 
 export type UpgradeCheck = { ok: true; to: StationKind; cost: number; moves: Move[] } | { ok: false; reason: string };
 
-/** An upgrade also lays one more platform track (DESIGN.md §5); with the world given, its industry fees are added. */
+/** An upgrade also lays every platform track the new level allows (DESIGN.md §5); with the world given, its industry fees are added. */
 export function checkUpgrade(st: Station, world?: World): UpgradeCheck {
   const to = UPGRADE[st.kind];
   if (!to) return { ok: false, reason: st.kind === 'annex' ? "Annexes can't be upgraded" : `${st.name} is already a terminal` };
   if (!world) return { ok: true, to, cost: stationPrice(to, ownerOf(st)), moves: [] };
-  const tracks = Math.min(MAX_PLATFORMS[to], world.tracksAt(st.x, st.y) + 1);
+  // An upgrade lays every platform track the new level allows.
+  const tracks = MAX_PLATFORMS[to];
   const moves = groundMoves(world, { ...st, kind: to }, 0, tracks);
   if (typeof moves === 'string') return { ok: false, reason: moves };
   return { ok: true, to, cost: stationPrice(to, ownerOf(st)) + moves.reduce((a, m) => a + m.fee, 0), moves };
 }
 
-/** Upgrades a station in the world: the next level, one more platform track, industries moved. */
+/** Upgrades a station in the world: the next level, all its platform tracks, industries moved. */
 export function upgradeInWorld(world: World, st: Station): { cost: number; tiles: Tile[] } {
   const check = checkUpgrade(st, world);
   if (!check.ok) throw new Error(check.reason);
   const tiles = applyMoves(world, check.moves);
   st.kind = check.to;
   const i = world.idx(st.x, st.y);
-  world.lanes[i] = Math.min(MAX_PLATFORMS[st.kind], world.tracksAt(st.x, st.y) + 1);
+  world.lanes[i] = MAX_PLATFORMS[st.kind];
   tiles.push({ x: st.x, y: st.y }, ...stationGround(world, st));
   return { cost: check.cost, tiles };
 }
@@ -278,43 +282,23 @@ export function servesText(world: World, st: Station): string {
 export function placeHome(world: World, townName: string, owner = 0): Station | null {
   const c = world.cityByName(townName);
   if (!c) return null;
-  const OPTS = { bridge: 'stone', mountains: 'tunnel', owner } as const;
-  const lines: [number, number][] = [
-    [1, 0],
-    [0, 1],
-    [1, 1],
-    [1, -1],
-  ];
   // The middle of town first; where hills or water leave no room there, the nearest square that has it.
   const spots: Tile[] = [];
   for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) spots.push({ x: c.x + dx, y: c.y + dy });
   spots.sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y));
+  // Just the terminal, with all its platform tracks and no line laid: the player chooses where it goes. [Owner, 2026-12-25]
   for (const at of spots) {
-    for (const len of [3 * SCALE, 2 * SCALE, SCALE, 1]) {
-      for (const [dx, dy] of lines) {
-        const a = { x: at.x - dx * len, y: at.y - dy * len };
-        const b = { x: at.x + dx * len, y: at.y + dy * len };
-        if (!world.inBounds(a.x, a.y) || !world.inBounds(b.x, b.y)) continue;
-        const plan = planPath(world, a, b, OPTS);
-        if (plan.blocked || plan.bridgeTiles || plan.tunnelTiles || plan.openWaterTiles || plan.steep) continue;
-        const undo = rememberPlan(world, plan);
-        const { tiles } = buildPlan(world, plan);
-        // A short double-track line through a terminal with all its platform tracks.
-        for (const s of plan.steps) for (const [tx, ty] of [[s.x, s.y], [s.nx, s.ny]]) world.lanes[world.idx(tx, ty)] = 2;
-        const check = checkStation(world, at.x, at.y, owner);
-        if (!check.ok || check.site.kind !== 'depot' || check.site.town.name !== townName) {
-          if (undo) undoPlan(world, undo);
-          else for (const t of tiles) if (world.track[world.idx(t.x, t.y)]) world.lanes[world.idx(t.x, t.y)] = 1;
-          continue;
-        }
-        const { station } = buildStation(world, at.x, at.y, owner);
-        station.kind = 'terminal';
-        station.free = true;
-        const moves = groundMoves(world, station, 0, MAX_PLATFORMS.terminal);
-        if (typeof moves !== 'string') applyMoves(world, moves);
-        world.lanes[world.idx(at.x, at.y)] = MAX_PLATFORMS.terminal;
-        return station;
-      }
+    for (let axis = 0; axis < STATION_AXES.length; axis++) {
+      if (world.track[world.idx(at.x, at.y)]) continue;
+      const check = checkStation(world, at.x, at.y, owner, axis);
+      if (!check.ok || check.site.kind !== 'depot' || check.site.town.name !== townName) continue;
+      const { station } = buildStation(world, at.x, at.y, owner, axis);
+      station.kind = 'terminal';
+      station.free = true;
+      const moves = groundMoves(world, station, 0, MAX_PLATFORMS.terminal);
+      if (typeof moves !== 'string') applyMoves(world, moves);
+      world.lanes[world.idx(at.x, at.y)] = MAX_PLATFORMS.terminal;
+      return station;
     }
   }
   return null;

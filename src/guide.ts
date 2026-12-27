@@ -19,7 +19,7 @@ const own = (w: World): World['stations'] => w.stations.filter((s) => ownerOf(s)
 const STEPS: Step[] = [
   {
     text: 'Lay track to the next town',
-    how: 'Press T. Click the end of your line, then click along the way, ending on dry land beside the town. Right-click when you get there.',
+    how: 'Press T. Click the track at either end of your terminal, then click along the way, ending on dry land beside the town. Right-click when you get there.',
     page: 'track',
     done: (w) => {
       // Your track has come within reach of a town you have no station in (or you have stations in two places already).

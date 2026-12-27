@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { T, TERRAIN } from '../terrain';
 import { Kind, type World } from '../world';
 import { Heights, SUB } from './heights';
+import { DUSK } from './light';
 import { hash2 } from './noise';
 
 /** Squares along a block of ground (and of scenery and track). */
@@ -94,7 +95,13 @@ export class Ground {
     /** Cloud shadows: how dark, and how far they have drifted. */
     uCloud: { value: 0 },
     uDrift: { value: new THREE.Vector2() },
+    /** 0 by day, 1 when the street lamps are lit. */
+    uDusk: DUSK,
+    /** The sky's colour at the horizon, which flat water takes on. */
+    uSky: { value: new THREE.Color(0.7, 0.8, 0.9) },
   };
+  /** Squares a country lane crosses, from each town to its nearest neighbours. Looks only. */
+  private lanes = new Set<number>();
   private townNear: Float32Array;
 
   constructor(
@@ -112,6 +119,23 @@ export class Ground {
           const v = 1 - Math.hypot(x - c.x, y - c.y) / R;
           if (v > this.townNear[y * w + x]) this.townNear[y * w + x] = v;
         }
+    }
+    for (const c of world.cities) {
+      const near = world.cities.filter((o) => o !== c).sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y)).slice(0, 2);
+      for (const o of near) {
+        const n = Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y));
+        if (n > 70) continue;
+        for (let s = 0; s <= n; s++) {
+          // A lane wanders a little, and stops at water and mountains.
+          const bend = Math.sin((s / n) * Math.PI) * (hash2(c.x + o.x, c.y + o.y, 71) - 0.5) * n * 0.18;
+          const x = Math.round(c.x + ((o.x - c.x) * s) / n + (bend * (o.y - c.y)) / n);
+          const y = Math.round(c.y + ((o.y - c.y) * s) / n - (bend * (o.x - c.x)) / n);
+          if (!world.inBounds(x, y)) continue;
+          const t = world.terrain[world.idx(x, y)];
+          if (t === T.Ocean || t === T.River || t === T.Mountains || t === T.Town || TERRAIN[t as keyof typeof TERRAIN].water) continue;
+          this.lanes.add(world.idx(x, y));
+        }
+      }
     }
     this.splat = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h, THREE.RGBAFormat);
     this.splat.magFilter = this.splat.minFilter = THREE.LinearFilter;
@@ -193,7 +217,7 @@ export class Ground {
         f[i * 4 + 1] = hash2(gx, gy, 44) < 0.5 ? 0 : 255;
         f[i * 4 + 2] = Math.floor(hash2(gx, gy, 45) * 255);
         // Streets run through town squares, but not under track.
-        f[i * 4 + 3] = t === T.Town ? (world.track[i] && world.kind[i] !== Kind.Tunnel ? 120 : 255) : 0;
+        f[i * 4 + 3] = t === T.Town ? (world.track[i] && world.kind[i] !== Kind.Tunnel ? 120 : 255) : this.lanes.has(i) ? 60 : 0;
       }
     const d = this.depth.image.data as Uint8Array;
     for (let gy = y0 * SUB; gy <= (y1 + 1) * SUB; gy++)
@@ -267,9 +291,11 @@ export class Ground {
           varying vec3 vWN;
           uniform sampler2D uNoise, uSplat, uField;
           uniform vec2 uSize;
-          uniform float uPaved, uFar, uCloud;
+          uniform float uPaved, uFar, uCloud, uDusk;
           uniform vec2 uDrift;
-          float gBump;`)
+          float gBump;
+          vec3 gGlow;`)
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow;')
         .replace('#include <color_fragment>', GROUND_COLOR)
         .replace('#include <normal_fragment_maps>', `
           {
@@ -302,7 +328,8 @@ export class Ground {
           varying vec3 vW;
           uniform sampler2D uNoise, uDepth;
           uniform vec2 uSize;
-          uniform float uTime, uFar;`)
+          uniform float uTime, uFar;
+          uniform vec3 uSky;`)
         .replace('#include <color_fragment>', `
           vec2 wp = vW.xz;
           vec2 grid = (wp * ${SUB.toFixed(1)} + 0.5) / (uSize * ${SUB.toFixed(1)} + 1.0);
@@ -319,9 +346,10 @@ export class Ground {
           float foam = edge * smoothstep(0.42, 0.95, surf * 0.65 + wm.g * 0.5) * (1.0 - uFar);
           foam += smoothstep(0.012, 0.0, dep) * 0.4 * (1.0 - uFar);
           wc = mix(wc, vec3(0.75, 0.82, 0.82), clamp(foam, 0.0, 0.8));
-          diffuseColor.rgb = wc;
-          // Seen along the surface, water hides its bed.
+          // Seen along the surface, water hides its bed and takes the colour of the sky.
           float graze = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+          wc = mix(wc, uSky * 0.62, smoothstep(0.72, 0.99, graze) * 0.7 * (1.0 - clamp(foam, 0.0, 1.0)));
+          diffuseColor.rgb = wc;
           diffuseColor.a = clamp(smoothstep(-0.004, 0.075, dep) * 0.55 + 0.42 + foam + smoothstep(0.55, 0.9, graze) * smoothstep(-0.004, 0.03, dep), 0.0, 1.0);`)
         .replace('#include <normal_fragment_maps>', `
           {
@@ -388,6 +416,10 @@ const GROUND_COLOR = /* glsl */ `
   float patchy = nA.r * 0.5 + nB.g * 0.35 + nC.r * 0.25;
   vec3 grass = mix(vec3(0.090, 0.165, 0.028), vec3(0.235, 0.270, 0.060), smoothstep(0.32, 0.78, patchy));
   grass = mix(grass, vec3(0.300, 0.235, 0.085), smoothstep(0.66, 0.92, nB.r * 0.6 + nC.g * 0.5) * 0.55);
+  // Broad sweeps of country: sun-dried here, deep and cool there.
+  vec4 nL = texture2D(uNoise, gp * 0.0043 + 0.21);
+  grass = mix(grass, grass * vec3(1.42, 1.18, 0.66), smoothstep(0.42, 0.72, nL.r) * 0.6);
+  grass = mix(grass, grass * vec3(0.62, 0.82, 0.86), smoothstep(0.45, 0.75, nL.g) * 0.55);
   // Each blade and tuft.
   float grain = nD.b * 0.65 + nD.g * 0.35;
   grass *= 0.62 + 0.76 * grain;
@@ -428,8 +460,28 @@ const GROUND_COLOR = /* glsl */ `
   gBump = mix(gBump, nD.a * 1.3 + nC.g, rocky);
   // A dusting of snow on the very highest.
   gcol = mix(gcol, vec3(0.78, 0.81, 0.86), smoothstep(2.65, 2.95, gh + (nC.r - 0.5) * 0.4) * smoothstep(0.5, 0.25, steep));
-  // Town ground and its streets.
+  // Country lanes: a worn dirt track from square to square.
+  if (fd.a > 0.15 && fd.a < 0.32) {
+    vec2 cell = floor(gp) + 0.5;
+    vec2 q = gp - cell + (nC.rg - 0.5) * 0.10;
+    float dl = 1.0;
+    for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) {
+      if (ox == 0 && oy == 0) continue;
+      vec2 o = vec2(float(ox), float(oy));
+      if (texture2D(uField, (cell + o) / uSize).a < 0.15) continue;
+      // No short cuts across a corner the lane already goes round.
+      if (ox != 0 && oy != 0 && (texture2D(uField, (cell + vec2(o.x, 0.0)) / uSize).a > 0.15 || texture2D(uField, (cell + vec2(0.0, o.y)) / uSize).a > 0.15)) continue;
+      float tq = clamp(dot(q, o) / dot(o, o), 0.0, 0.5);
+      dl = min(dl, length(q - o * tq));
+    }
+    float lane = smoothstep(0.050, 0.028, dl);
+    vec3 dirt = mix(vec3(0.33, 0.26, 0.16), vec3(0.46, 0.38, 0.25), nD.g);
+    gcol = mix(gcol, dirt, lane * 0.7);
+    gcol = mix(gcol, gcol * vec3(1.15, 1.05, 0.8), smoothstep(0.12, 0.05, dl) * (1.0 - lane) * 0.35);
+  }
+  // Town ground and its streets, with trodden ground fading out round the edge.
   float town = smoothstep(0.35, 0.7, sp.b);
+  gcol = mix(gcol, mix(gcol, vec3(0.24, 0.21, 0.11), 0.5), smoothstep(0.04, 0.4, sp.b) * (1.0 - town) * (0.5 + nC.r));
   vec3 earth = mix(vec3(0.165, 0.150, 0.080), vec3(0.265, 0.225, 0.145), nC.g) * (0.75 + 0.45 * nD.g);
   earth = mix(earth, vec3(0.200, 0.195, 0.180) * (0.8 + 0.4 * nD.a), uPaved * 0.55);
   gcol = mix(gcol, earth, town * 0.88 * (1.0 - smoothstep(0.5, 0.72, nC.r) * 0.75 * (1.0 - uPaved * 0.5)));
@@ -442,6 +494,13 @@ const GROUND_COLOR = /* glsl */ `
     gcol = mix(gcol, street, on * 0.92);
     gcol = mix(gcol, vec3(0.42, 0.40, 0.36), kerb * uPaved * 0.7);
     gBump = mix(gBump, nD.a * 0.4, on);
+  }
+  // Street lamps at dusk: a warm pool at the corners where streets meet.
+  {
+    vec2 corner = floor(gp + 0.5);
+    float has = step(0.3, fract(sin(dot(corner, vec2(12.9898, 78.233))) * 43758.5453));
+    float dc = length(gp - corner);
+    gGlow = gcol * vec3(1.0, 0.62, 0.26) * exp(-dc * dc / 0.035) * has * town * uDusk * 5.0;
   }
   // Sand and mud by the water.
   float beach = smoothstep(0.052, 0.022, gh + (nC.r - 0.5) * 0.034);

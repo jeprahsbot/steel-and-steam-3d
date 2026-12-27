@@ -38,22 +38,25 @@ export function throatOf(world: World, x: number, y: number): number {
   const i = world.idx(x, y);
   const mask = world.track[i];
   if (!mask || world.stationId[i] || world.crossover[i] || world.kind[i] !== Kind.Plain) return -1;
+  // A stub beside the station, plain straight line, or a gentle curve: nothing with a junction on it.
+  const arms = [0, 1, 2, 3, 4, 5, 6, 7].filter((d) => mask & (1 << d));
+  if (arms.length > 2 || (arms.length === 2 && turnSize(opposite(arms[0]), arms[1]) > 2)) return -1;
   let found = -1;
-  for (let d = 0; d < 4; d++) {
-    if (mask !== ((1 << d) | (1 << (d + 4)))) continue;
-    for (const e of [d, d + 4]) {
-      const [sx, sy] = [x + DX[e], y + DY[e]];
-      if (!world.inBounds(sx, sy)) continue;
-      if (!world.stationId[world.idx(sx, sy)]) continue;
-      if (found >= 0) return -1; // a station on both sides: no room
-      if (halfTracks(world, sx, sy, opposite(e)) > 1) found = e;
-    }
+  for (const e of arms) {
+    const [sx, sy] = [x + DX[e], y + DY[e]];
+    if (!world.inBounds(sx, sy)) continue;
+    if (!world.stationId[world.idx(sx, sy)]) continue;
+    if (found >= 0) return -1; // a station on both sides: no room
+    if (halfTracks(world, sx, sy, opposite(e)) > 1) found = e;
   }
   return found;
 }
 /** Track k's offset on a throat, at `s` squares out from the station's edge. */
 function throatAt(world: World, x: number, y: number, d: number, own: number, far: number, s: number): number {
   const c = centreOffset(world, x + DX[d], y + DY[d], opposite(d), far);
+  // On a stub, where the line ends beside the station, each platform track simply runs straight on to its own buffer stop.
+  const mask = world.track[world.idx(x, y)];
+  if ((mask & (mask - 1)) === 0) return c;
   return c + (own - c) * ease(Math.max(0, Math.min(1, (LEAD + s) / (1 + LEAD))));
 }
 
@@ -113,9 +116,14 @@ export function tileRuns(world: World, x: number, y: number): Run[] {
   const joined = new Set<string>();
   const throat = throatOf(world, x, y);
   const straight = (d: number, k: number): void => {
-    const pts: P2[] = [];
-    for (let s = 0; s <= 6; s++) pts.push(halfAt(world, x, y, d, k, s / 6));
-    out.push({ pts, through: false, main: isPrim(d), straight: true });
+    // A stub beside a station fans out to every platform track it leads to.
+    const fan = throat === d ? nextTracks(world, x, y, throat, k) : [-1];
+    for (const far of fan) {
+      const n = far < 0 ? 6 : 10;
+      const pts: P2[] = [];
+      for (let s = 0; s <= n; s++) pts.push(halfAt(world, x, y, d, k, s / n, far));
+      out.push({ pts, through: false, main: isPrim(d), straight: true });
+    }
   };
   const through = (a: number, ka: number, b: number, kb: number): void => {
     joined.add(`${a}:${ka}`);
@@ -133,12 +141,18 @@ export function tileRuns(world: World, x: number, y: number): Run[] {
       }
       return;
     }
-    const p = edgePoint(world, x, y, a, ka);
-    const q = edgePoint(world, x, y, b, kb);
-    const pts: P2[] = [];
-    const n = turnSize(opposite(a), b) >= 2 ? 14 : 9;
-    for (let s = 0; s <= n; s++) pts.push(cubic(p, unit(opposite(a)), q, unit(b), s / n));
-    out.push({ pts, through: true, main, straight: false });
+    // A curve beside a station fans out, round the bend, to each platform track it leads to.
+    const onThroat = throat === a || throat === b;
+    const fan = onThroat ? nextTracks(world, x, y, throat, throat === a ? ka : kb) : [-1];
+    for (const far of fan) {
+      const st = (d: number): P2 => edgePoint(world, x + DX[d], y + DY[d], opposite(d), far);
+      const p = onThroat && throat === a ? st(a) : edgePoint(world, x, y, a, ka);
+      const q = onThroat && throat === b ? st(b) : edgePoint(world, x, y, b, kb);
+      const pts: P2[] = [];
+      const n = turnSize(opposite(a), b) >= 2 ? 14 : 9;
+      for (let s = 0; s <= n; s++) pts.push(cubic(p, unit(opposite(a)), q, unit(b), s / n));
+      out.push({ pts, through: true, main, straight: false });
+    }
   };
   for (let m = 0; m < ds.length; m++)
     for (let n = m + 1; n < ds.length; n++) {
@@ -176,8 +190,14 @@ export function pathPoint(world: World, tiles: Tile[], dirs: number[], cum: numb
   const kin = run ? run.inT[k] : 0;
   const kout = run ? run.outT[k] : 0;
   if (inD >= 0 && outD >= 0) {
-    const a = edgePoint(world, x, y, inD, kin);
-    const b = edgePoint(world, x, y, outD, kout);
+    let a = edgePoint(world, x, y, inD, kin);
+    let b = edgePoint(world, x, y, outD, kout);
+    // On a curve beside a station, the train comes off (or runs onto) its own platform track.
+    if (run && outD !== opposite(inD) && !world.stationId[world.idx(x, y)]) {
+      const to = throatOf(world, x, y);
+      if (to === inD) a = edgePoint(world, tiles[k - 1].x, tiles[k - 1].y, opposite(inD), run.outT[k - 1]);
+      else if (to === outD) b = edgePoint(world, tiles[k + 1].x, tiles[k + 1].y, opposite(outD), run.inT[k + 1]);
+    }
     const len = (cum[k] - cum[k - 1]) / 2;
     const s = (d - (cum[k] - len)) / (len + (cum[k + 1] - cum[k]) / 2);
     if (outD !== opposite(inD)) return cubic(a, unit(dirs[k - 1]), b, unit(outD), s);

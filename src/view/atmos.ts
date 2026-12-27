@@ -40,11 +40,11 @@ interface Hour {
 
 const HOURS: Hour[] = [
   { t: 0.0, el: 20, az: 150, sun: [1, 0.8, 0.62], power: 2.9, top: [0.2, 0.34, 0.6], hor: [0.93, 0.74, 0.58], dusk: 0.3, env: 0.42, night: 0 },
-  { t: 0.12, el: 36, az: 148, sun: [1, 0.92, 0.8], power: 3.4, top: [0.17, 0.36, 0.68], hor: [0.8, 0.85, 0.88], dusk: 0, env: 0.55, night: 0 },
-  { t: 0.4, el: 54, az: 146, sun: [1, 0.94, 0.84], power: 3.5, top: [0.16, 0.34, 0.66], hor: [0.76, 0.83, 0.88], dusk: 0, env: 0.55, night: 0 },
-  { t: 0.62, el: 36, az: 178, sun: [1, 0.88, 0.7], power: 3.4, top: [0.17, 0.33, 0.62], hor: [0.86, 0.82, 0.74], dusk: 0, env: 0.52, night: 0 },
+  { t: 0.12, el: 36, az: 148, sun: [1, 0.92, 0.8], power: 3.4, top: [0.13, 0.33, 0.72], hor: [0.60, 0.76, 0.92], dusk: 0, env: 0.55, night: 0 },
+  { t: 0.4, el: 54, az: 146, sun: [1, 0.94, 0.84], power: 3.5, top: [0.12, 0.31, 0.70], hor: [0.56, 0.73, 0.92], dusk: 0, env: 0.55, night: 0 },
+  { t: 0.62, el: 36, az: 178, sun: [1, 0.88, 0.7], power: 3.4, top: [0.14, 0.30, 0.64], hor: [0.80, 0.78, 0.74], dusk: 0, env: 0.52, night: 0 },
   { t: 0.76, el: 23, az: 196, sun: [1, 0.74, 0.46], power: 3.4, top: [0.18, 0.27, 0.5], hor: [0.98, 0.72, 0.46], dusk: 0.3, env: 0.7, night: 0 },
-  { t: 0.845, el: 14, az: 206, sun: [1, 0.55, 0.34], power: 2.4, top: [0.1, 0.14, 0.32], hor: [0.9, 0.48, 0.3], dusk: 1, env: 0.55, night: 0.25 },
+  { t: 0.845, el: 14, az: 206, sun: [1, 0.55, 0.34], power: 2.4, top: [0.1, 0.14, 0.32], hor: [0.9, 0.48, 0.3], dusk: 1, env: 0.74, night: 0.25 },
   { t: 0.9, el: 34, az: 206, sun: [0.55, 0.66, 1], power: 1.0, top: [0.02, 0.035, 0.09], hor: [0.08, 0.11, 0.2], dusk: 1, env: 0.42, night: 1 },
   { t: 0.955, el: 34, az: 150, sun: [0.55, 0.66, 1], power: 1.0, top: [0.02, 0.035, 0.09], hor: [0.08, 0.11, 0.2], dusk: 1, env: 0.42, night: 1 },
   { t: 1.0, el: 20, az: 150, sun: [1, 0.8, 0.62], power: 2.9, top: [0.2, 0.34, 0.6], hor: [0.93, 0.74, 0.58], dusk: 0.3, env: 0.42, night: 0 },
@@ -298,9 +298,9 @@ const SKY_FRAG = /* glsl */ `
     vec2 sp = n.xz / (n.y + 0.4) * 60.0;
     c += vec3(0.8, 0.85, 1.0) * step(0.9965, h2(floor(sp))) * uNight * smoothstep(0.02, 0.2, n.y);
     // Clouds: a flat layer far overhead, drifting, lit from the sun's side.
-    vec2 q = n.xz / (up + 0.045) * 0.16 + vec2(uTime * 0.004, uTime * 0.0015);
+    vec2 q = n.xz / (up + 0.13) * 0.34 + vec2(uTime * 0.004, uTime * 0.0015);
     float cl = fbm(q);
-    float cover = smoothstep(0.47, 0.70, cl) * smoothstep(0.004, 0.03, n.y);
+    float cover = smoothstep(0.46, 0.64, cl) * smoothstep(0.004, 0.03, n.y) * mix(0.55, 1.0, smoothstep(0.01, 0.09, n.y));
     // Bright where thin and on the sun's side, grey in the thick middles.
     float lit = clamp(0.95 - smoothstep(0.56, 0.86, cl) * 0.55 + (fbm(q + normalize(uSun).xz * 0.12) - cl) * 1.6, 0.0, 1.0);
     vec3 bright = mix(vec3(1.0), uSunCol, 0.55) * mix(1.0, 0.3, uNight);
