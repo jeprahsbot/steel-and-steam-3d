@@ -509,11 +509,16 @@ export class TrainSystem {
       for (let k = 0; k < n; k++) if (trackFree(i, k)) return false;
       return true;
     };
-    const tracksFor = (p: Path, share = false): LaneRun | null => {
+    // A train doesn't pull onto a platform track another train is standing on or running to: it waits
+    // where it is. Not for ever, and not if the train in its way is itself held up waiting (two trains
+    // swapping ends of a single line would never move). [Owner, 2027-01-01]
+    const waited = this.day - (t.waitingSince ?? this.day);
+    const tracksFor = (p: Path, share = false, anyPlatform = false): LaneRun | null => {
       const end = p.tiles[p.tiles.length - 1];
       const endSt = world.stationAt(end.x, end.y);
       const used = endSt ? this.platformsInUse(endSt, t) : new Set<number>();
-      return assignTracks(world, p.tiles, p.dirs, t.track, share ? () => true : trackFree, (k) => (used.has(k) ? 1 : 0));
+      const strict = !share && !anyPlatform && endSt && waited < WAIT_DAYS && !this.trains.some((o) => o !== t && o.state === 'stopped' && o.waitingSince !== null && o.at.x === endSt.x && o.at.y === endSt.y);
+      return assignTracks(world, p.tiles, p.dirs, t.track, share ? () => true : trackFree, (k) => (used.has(k) ? 1 : 0), strict ? 0 : Infinity);
     };
     // The best line, ignoring other trains. If its first block is busy, look
     // for a way round that avoids every booked tile.
@@ -558,6 +563,14 @@ export class TrainSystem {
     const claimed = (p: Path): boolean => claims.size > 0 && p.tiles.some((q) => claims.has(world.idx(q.x, q.y)));
     let run = claimed(block) ? null : tracksFor(block);
     let sharing = false;
+    if (!run && !claimed(block) && tracksFor(block, false, true)) {
+      // The line is clear but the platform track it leads to is taken.
+      t.status = `Waiting for a platform track at ${world.stationAt(block.tiles[block.tiles.length - 1].x, block.tiles[block.tiles.length - 1].y)?.name ?? st.name}`;
+      t.problem = false;
+      t.wait = RETRY_DAYS;
+      t.waitingSince ??= this.day;
+      return;
+    }
     if (!run) {
       // Its own line is busy: look for a way round that avoids every full tile.
       const other = findPath(world, t.at, t.heading, st, (i) => full(i) || claims.has(i));

@@ -366,6 +366,7 @@ export class View {
         for (let bx = Math.floor((x0 - far) / BLOCK); bx <= Math.floor((x1 + far) / BLOCK); bx++) this.dropTrack(by * this.scenery.nx + bx);
     }
     this.ribbonStale = true;
+    this.shadowStale = 3;
     this.trains.trackChanged();
     for (const s of this.stations.values()) if (tiles.some((t) => Math.abs(t.x - s.st.x) <= 2 && Math.abs(t.y - s.st.y) <= 2)) this.placeStation(s.st);
   }
@@ -616,7 +617,25 @@ export class View {
     this.sun.target.position.set(cx, 0, cz);
     this.sun.position.set(cx, 0, cz).addScaledVector(SUN_DIR, r * 2 + 6);
     this.sun.target.updateMatrixWorld();
+    // The shadows are the dearest thing to draw, and while the map is held still only trains and smoke
+    // change them: then they are drawn afresh on every second or third frame, not on every one, and
+    // hardly at all while the clock is stopped.
+    const key = `${cx.toFixed(3)},${cz.toFixed(3)},${r.toFixed(3)},${p.x.toFixed(3)},${p.z.toFixed(3)},${p.pitch.toFixed(4)},${SUN_DIR.x.toFixed(3)},${SUN_DIR.y.toFixed(3)},${SUN_DIR.z.toFixed(3)},${this.shadowSize}`;
+    const every = this.running ? (p.wide < 26 ? 2 : 3) : 30;
+    this.sun.shadow.autoUpdate = false;
+    if (this.missing > 0 || this.scenery.blocks.size !== this.blocksSeen) this.shadowStale = 2;
+    this.blocksSeen = this.scenery.blocks.size;
+    if (key !== this.shadowKey || this.busy || this.shadowStale > 0 || this.frameNo % every === 0) {
+      this.sun.shadow.needsUpdate = true;
+      this.shadowKey = key;
+      if (this.shadowStale > 0) this.shadowStale--;
+    }
   }
+  private shadowKey = '';
+  private blocksSeen = 0;
+  /** Frames for which the shadows are still to be drawn afresh, after something on the map changed. */
+  private shadowStale = 2;
+  private running = false;
 
   private clock = 0;
   private chimneyAt = 0;
@@ -624,6 +643,7 @@ export class View {
   /** Draws a frame. `dt` is real seconds; `run` is how fast the game's clock turns (0 paused); `due` is the ms this frame was meant to take. */
   frame(dt: number, run: number, trains: Train[], marks: { selected: Train | null; warn: (t: Train) => 0 | 1 | 2 }, due = 1000 / 60): void {
     this.frameNo++;
+    this.running = run > 0;
     // Slow machines get fewer pixels rather than fewer frames.
     if (due < 60 && dt < 0.1) this.slow += ((dt * 1000) / due - this.slow) * 0.03;
     if (this.frameNo > 240 && this.frameNo % 90 === 0 && this.slow > 1.5 && this.sharp > 1) {

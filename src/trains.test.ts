@@ -323,10 +323,41 @@ describe('trains', () => {
     const t1 = sys.buy(a.id, 'lark', [], [stop(a.id), stop(b.id)]);
     const t2 = sys.buy(b.id, 'lark', [], [stop(b.id), stop(a.id)]);
     sys.update(1);
+    // One sets off; the other holds back, since the one platform track half-way is spoken for.
     expect(t1.state).toBe('running');
-    expect(t2.state).toBe('running');
-    for (let i = 0; i < 600 && !(t1.state === 'stopped' && t1.at.x === b.x); i++) sys.update(0.1);
+    expect(t2.state).toBe('stopped');
+    expect(t2.status).toMatch(/platform track/);
+    let there = false;
+    for (let i = 0; i < 900 && !(there && t1.state === 'stopped' && t1.at.x === b.x); i++) {
+      sys.update(0.1);
+      if (t2.state === 'stopped' && t2.at.x === a.x) there = true;
+    }
     expect(t1.at.x).toBe(b.x);
+    expect(there).toBe(true);
+  });
+
+  it('never stand two trains on one platform track: the second waits for it to clear', () => {
+    const world = flat();
+    lay(world, { x: 2, y: 5 }, { x: 26, y: 5 });
+    const a = depot(world, 2, 5);
+    const mid = depot(world, 14, 5);
+    const b = depot(world, 26, 5);
+    const sys = new TrainSystem(world, 'easy');
+    const t1 = sys.buy(a.id, 'lark', [], [stop(a.id), stop(mid.id)]);
+    const t2 = sys.buy(b.id, 'lark', [], [stop(b.id), stop(mid.id)]);
+    const at = (t: typeof t1): boolean => t.state === 'stopped' && t.at.x === mid.x;
+    let calls = 0;
+    let was = [false, false];
+    for (let i = 0; i < 1500; i++) {
+      sys.update(0.1);
+      expect(at(t1) && at(t2)).toBe(false);
+      [t1, t2].forEach((t, k) => {
+        if (at(t) && !was[k]) calls++;
+      });
+      was = [at(t1), at(t2)];
+    }
+    // Both keep calling there, turn and turn about.
+    expect(calls).toBeGreaterThanOrEqual(6);
   });
 
   it('run at the same time on double track', () => {

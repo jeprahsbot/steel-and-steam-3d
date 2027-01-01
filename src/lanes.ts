@@ -400,7 +400,8 @@ export interface LaneRun {
  * Picks a track for every tile of a path so no tile's track is taken by another train.
  * `startTrack` is the track the train stands on at tiles[0]; `ok(tileIndex, track)` says
  * whether that track of a line tile is free (station tiles are always free); `prefer(track)`
- * ranks platform tracks at the last tile (lower is better). Returns null if there is no way.
+ * ranks platform tracks at the last tile (lower is better); `worst` is the highest rank it may
+ * end on. Returns null if there is no way.
  */
 export function assignTracks(
   world: World,
@@ -409,12 +410,15 @@ export function assignTracks(
   startTrack: number,
   ok: (tileIdx: number, track: number) => boolean,
   prefer: (track: number) => number = () => 0,
+  worst = Infinity,
 ): LaneRun | null {
   const m = tiles.length - 1;
   const inT = new Array<number>(m + 1).fill(0);
   const outT = new Array<number>(m + 1).fill(0);
   if (m <= 0) return { inT, outT };
   const dead = new Set<number>();
+  /** The worst rank of platform track the search may end on. */
+  let limit = Infinity;
   const idx = (k: number): number => world.idx(tiles[k].x, tiles[k].y);
   const isStation = (k: number): boolean => world.stationId[idx(k)] !== 0;
   const free = (k: number, track: number): boolean => k === 0 || isStation(k) || ok(idx(k), track);
@@ -450,7 +454,7 @@ export function assignTracks(
       let next = nextTracks(world, x, y, dirs[k], o);
       if (k + 1 === m) next = [...next].sort((p, q) => prefer(p) - prefer(q));
       for (const c2 of next) {
-        if (k + 1 < m ? !free(k + 1, c2) : false) continue;
+        if (k + 1 < m ? !free(k + 1, c2) : prefer(c2) > limit) continue;
         outT[k] = o;
         inT[k + 1] = c2;
         if (k + 1 === m || walk(k + 1, c2)) return true;
@@ -459,6 +463,19 @@ export function assignTracks(
     dead.add(key);
     return false;
   };
+  // First a way that ends on the best platform track there is (a free one); the track is chosen
+  // back at the last station or crossover, so a train takes the other track of a double line to
+  // reach the empty platform. Failing that, any way.
+  const last = tiles[m];
+  const ends = halfTracks(world, last.x, last.y, opposite(dirs[m - 1]));
+  let best = Infinity;
+  for (let j = 0; j < ends; j++) best = Math.min(best, prefer(j));
+  if (best > worst) return null;
+  limit = best;
+  if (walk(0, startTrack)) return { inT, outT };
+  if (worst <= best) return null;
+  limit = worst;
+  dead.clear();
   return walk(0, startTrack) ? { inT, outT } : null;
 }
 

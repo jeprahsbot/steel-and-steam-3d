@@ -127,7 +127,24 @@ export function buildTrack(world: World, heights: Heights, bx: number, by: numbe
         if (kind === Kind.StoneBridge) sweep(k, line, [[0.17, -0.03], [0.17, 0.02], [-0.17, 0.02], [-0.17, -0.03]], 0x8f866f, { tex: Tex.Stone });
         else if (kind === Kind.WoodenBridge) {
           for (const o of [-0.09, 0.09]) sweep(k, line, [[o + 0.02, -0.02], [o + 0.02, BED_TOP], [o - 0.02, BED_TOP], [o - 0.02, -0.02]], TIMBER, { rough: 0.9 });
-        } else sweep(k, line, [[BED_FOOT, -0.05], [BED_HALF, BED_TOP - e], [-BED_HALF, BED_TOP - e], [-BED_FOOT, -0.05]], bed, { rough: 1, tex: Tex.Gravel });
+        } else {
+          // Beside a timber bridge, the stretch still over the water is trestle too.
+          const over = heights.woodenNear(x + 0.5, y + 0.5) ? line.map((p) => heights.heightAt(p.x, p.z) < p.y - 0.09) : null;
+          if (!over || !over.some(Boolean)) sweep(k, line, [[BED_FOOT, -0.05], [BED_HALF, BED_TOP - e], [-BED_HALF, BED_TOP - e], [-BED_FOOT, -0.05]], bed, { rough: 1, tex: Tex.Gravel });
+          else {
+            for (let a0 = 0; a0 + 1 < line.length; ) {
+              let a1 = a0 + 1;
+              const wet = over[a0] || over[a1];
+              while (a1 + 1 < line.length && (over[a1] || over[a1 + 1]) === wet) a1++;
+              const part = line.slice(a0, a1 + 1);
+              if (wet) {
+                for (const o of [-0.09, 0.09]) sweep(k, part, [[o + 0.02, -0.02], [o + 0.02, BED_TOP], [o - 0.02, BED_TOP], [o - 0.02, -0.02]], TIMBER, { rough: 0.9 });
+                trestle(k, heights, [part]);
+              } else sweep(k, part, [[BED_FOOT, -0.05], [BED_HALF, BED_TOP - e], [-BED_HALF, BED_TOP - e], [-BED_FOOT, -0.05]], bed, { rough: 1, tex: Tex.Gravel });
+              a0 = a1;
+            }
+          }
+        }
         for (const o of [-GAUGE, GAUGE]) {
           sweep(k, line, [[o + 0.0075, 0.034], [o + 0.0075, RAIL_TOP - 0.004]], RUST, { rough: 0.8, metal: 0.3 });
           sweep(k, line, [[o - 0.0075, RAIL_TOP - 0.004], [o - 0.0075, 0.034]], RUST, { rough: 0.8, metal: 0.3 });

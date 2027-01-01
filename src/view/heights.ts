@@ -159,9 +159,19 @@ export class Heights {
         if (flat) land = Math.max(land, this.bridgeLift(px, py));
         // Water: carve the ground below the surface, deeper in the sea.
         // The bank wanders a little, so shores are not ruled lines (straight by a bridge).
-        const wx = flat ? 0 : fbm(px * 0.9, py * 0.9, 2, 31) * 0.42;
-        const wy = flat ? 0 : fbm(px * 0.9, py * 0.9, 2, 32) * 0.42;
-        const wf = pad >= 0 && !padWet ? 0 : smoothstep(0.2, 0.5, sample(this.wet, w, h, px + wx, py + wy, true));
+        let wx = flat ? 0 : fbm(px * 0.9, py * 0.9, 2, 31) * 0.42;
+        let wy = flat ? 0 : fbm(px * 0.9, py * 0.9, 2, 32) * 0.42;
+        // Beside a bridge the banks are straight too, so the water is no wider than the bridge is long
+        // and the line doesn't reach it on a causeway.
+        if (!flat && (sample(this.wet, w, h, px + wx, py + wy, true) > 0.15 || sample(this.wet, w, h, px, py, true) > 0.15)) {
+          const keep = 1 - Math.min(1, (this.bridgeLift(px, py) / BRIDGE_Y) * 1.6);
+          wx *= keep;
+          wy *= keep;
+        }
+        let wf = pad >= 0 && !padWet ? 0 : smoothstep(0.2, 0.5, sample(this.wet, w, h, px + wx, py + wy, true));
+        // The line to a timber bridge doesn't stand in the water on a bank of its own: the ground falls
+        // away under it and the trestle carries on to the shore (trackmesh.ts).
+        if (flat && wf > 0 && wf < 1 && this.woodenNear(px, py)) wf = smoothstep(0, 0.25, wf);
         const sf = sample(this.sea, w, h, px, py, true);
         const depth = -(0.1 + 0.22 * sf) + fbm(px * 1.7, py * 1.7, 2, 21) * 0.04;
         const k = gy * this.gw + gx;
@@ -169,6 +179,14 @@ export class Heights {
         this.ground[k] = wf > 0 ? land + (depth - land) * wf : land;
       }
     }
+  }
+
+  /** Is there a timber bridge within a square and a half of a point? */
+  woodenNear(px: number, py: number): boolean {
+    const { world } = this;
+    for (let y = Math.floor(py - 1.5); y <= Math.floor(py + 1.5); y++)
+      for (let x = Math.floor(px - 1.5); x <= Math.floor(px + 1.5); x++) if (world.inBounds(x, y) && world.kind[world.idx(x, y)] === Kind.WoodenBridge) return true;
+    return false;
   }
 
   /** How high the line must be at a point because of a bridge close by. */
