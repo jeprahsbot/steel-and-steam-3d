@@ -90,6 +90,8 @@ export interface Station {
   shop?: boolean;
   /** The railroad that owns it: 0 is the player, 1 to 3 the rivals. Missing means 0. */
   owner?: number;
+  /** For each direction a line leaves by: the platform track (counted across the station) that the line's first track carries on from. Missing means the middle. [Owner, 2027-01-01] */
+  exit?: { [dir: number]: number };
 }
 
 /** Owner id of a station: 0 is the player. */

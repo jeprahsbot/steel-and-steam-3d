@@ -157,7 +157,7 @@ export const CHAPTERS: Chapter[] = [
           </table>
           <p>Shaded squares show what it will serve. You can build a station before the line reaches it: it brings a short piece of track with it, and <kbd>R</kbd> turns it to face any of four ways before you click. On track already laid it follows the track.</p>
           <h3>Upgrades</h3>
-          <p>Click a depot to upgrade it. An upgrade lays all the platform tracks the new level allows, at no extra charge. A trip's bonus is the average of its two ends: +25% with a station at both, half that with a station at only one.</p>
+          <p>Click a depot to upgrade it. An upgrade lays all the platform tracks the new level allows, at no extra charge. A line leaving the station carries on from one platform track and the others end at buffer stops: with the Lay track tool, point at the end of a platform track so it lights up, then click, to run the line on from that one. Pick the same track at both ends and trains run straight through. A double or triple line carries on from two or three tracks side by side. A trip's bonus is the average of its two ends: +25% with a station at both, half that with a station at only one.</p>
           <table class="grid">
             <tr><th></th><th>Most tracks</th><th>Pay</th><th>Price</th></tr>
             <tr><th>Depot</th><td>2</td><td>normal</td><td>${price('depot')}</td></tr>
@@ -258,7 +258,7 @@ export const CHAPTERS: Chapter[] = [
             <dt>“Too sharp a turn on the way to…”</dt><dd>The rails are joined, but somewhere a junction faces the wrong way: the train would have to double back on itself. Zoom in on the junctions along the way. Lay a short curve that joins the two lines the other way round, or put a station on the junction square, where trains can turn round.</dd>
             <dt>“Its track doesn't join the one it needs”</dt><dd>The train is on the wrong side of a double line. Add a ${go('double', 'crossover')} before the junction.</dd>
             <dt>“Nothing here fills its cars”</dt><dd>It is waiting for a cargo this place doesn't make. Change its cars, or change the stop from Wait for full to Stop.</dd>
-            <dt>“Waiting for the line to clear”</dt><dd>Too many trains on one track. Add ${go('double', 'double track')}, or more platform tracks at the station.</dd>
+            <dt>“Waiting for the line to clear”</dt><dd>Too many trains on one track. Add ${go('double', 'double track')}: at a station, each track of the line reaches one platform track.</dd>
             <dt>“Lost money last year”</dt><dd>Usually too short a passenger trip, cars running empty, or an old engine. Look at the cargo waiting at its stops.</dd>
             <dt>“Has earned nothing”</dt><dd>Its cars and stops don't match. The place it goes to must <b>want</b> what it carries. See ${go('needs', 'What does each town need?')}</dd>
           </dl>

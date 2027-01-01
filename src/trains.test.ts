@@ -6,7 +6,8 @@ import { annexSpot, buildStation, checkStation, checkUpgrade, placeHome, removeS
 import { T, type TerrainId } from './terrain';
 import { buildDouble, buildPlan, planDouble, planPath } from './track';
 import { TrainSystem, type RouteStop } from './trains';
-import { World, type Station, type Tile } from './world';
+import { DX, DY, World, opposite, type Station, type Tile } from './world';
+import { centreOffset, nextTracks, platformOffset } from './lanes';
 
 const OPTS = { bridge: 'wooden', mountains: 'over' } as const;
 
@@ -134,6 +135,28 @@ describe('stations', () => {
     expect(world.tracksAt(10, 5)).toBe(6);
     expect(world.track[world.idx(8, 5)]).toBe(0);
     expect(world.track[world.idx(12, 5)]).toBe(0);
+  });
+
+  it('carry the line on from one platform track, the one picked, and end the rest at buffers', () => {
+    const world = flat();
+    lay(world, { x: 2, y: 5 }, { x: 8, y: 5 });
+    const st = depot(world, 5, 5);
+    upgradeInWorld(world, st);
+    upgradeInWorld(world, st);
+    const E = [0, 1, 2, 3, 4, 5, 6, 7].find((d) => DX[d] === 1 && DY[d] === 0)!;
+    const W = opposite(E);
+    const leaving = (d: number): number[] => [0, 1, 2, 3, 4, 5].filter((k) => nextTracks(world, 5, 5, d, k).length > 0);
+    // One track of the six carries on each way, and by default it is the same one: a through station.
+    expect(leaving(E)).toHaveLength(1);
+    expect(leaving(W)).toHaveLength(1);
+    const across = (d: number): number => centreOffset(world, 5, 5, d, leaving(d)[0]);
+    expect(across(E)).toBeCloseTo(across(W), 6);
+    expect(nextTracks(world, 4, 5, E, 0)).toEqual(leaving(W));
+    // The player picks the outermost track for the line east.
+    st.exit = { [E]: 5 };
+    expect(leaving(E)).toHaveLength(1);
+    expect(Math.abs(across(E))).toBeCloseTo(Math.abs(platformOffset(5, 6)), 6);
+    expect(nextTracks(world, 6, 5, W, 0)).toEqual(leaving(E));
   });
 
   it('lay every platform track the new level allows with each upgrade', () => {

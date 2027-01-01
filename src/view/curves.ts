@@ -3,7 +3,7 @@
 // placed with the same curve, so wheels stay on rails. Drawing only: nothing here changes a rule.
 
 import { DX, DY, Kind, opposite, turnSize, type Tile, type World } from '../world';
-import { axisNormal, branchTrackIn, centreOffset, edgeOffset, halfTracks, nextTracks, primaryMask, type LaneRun } from '../lanes';
+import { axisNormal, branchTrackIn, carriesOn, centreOffset, edgeOffset, halfTracks, nextTracks, primaryMask, type LaneRun } from '../lanes';
 
 export type P2 = [number, number];
 
@@ -165,6 +165,20 @@ export function tileRuns(world: World, x: number, y: number): Run[] {
     }
   // Halves that lead nowhere further: the ends of lines.
   for (const d of ds) for (let k = 0; k < halfTracks(world, x, y, d); k++) if (!joined.has(`${d}:${k}`)) straight(d, k);
+  // Beside a station: the platform tracks the line doesn't carry on from run out to buffer stops.
+  if (throat >= 0) {
+    const [sx, sy] = [x + DX[throat], y + DY[throat]];
+    const back = opposite(throat);
+    const u = unit(back);
+    const len = ds.length === 1 ? 0.5 : 0.25;
+    for (let far = 0; far < halfTracks(world, sx, sy, back); far++) {
+      if (carriesOn(world, sx, sy, back, far)) continue;
+      const p = edgePoint(world, sx, sy, back, far);
+      const pts: P2[] = [];
+      for (let s = 4; s >= 0; s--) pts.push([p[0] + (u[0] * len * s) / 4, p[1] + (u[1] * len * s) / 4]);
+      out.push({ pts, through: false, main: true, straight: true });
+    }
+  }
   return out;
 }
 

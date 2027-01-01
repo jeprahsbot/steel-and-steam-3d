@@ -1400,5 +1400,5 @@ function ladder(kind: Station['kind']): string {
       ([k, cost, what], i) =>
         `<tr class="${i === at ? 'here' : i < at ? 'done' : ''}"><th>${i === at ? '▶ ' : i < at ? '✓ ' : ''}${STATION_TYPES[k].name}</th><td class="num">${cost}</td><td>${what}</td></tr>`,
     )
-    .join('')}</table><p class="dim">Bonuses count at both ends of a trip, averaged. Each upgrade lays all the platform tracks its level allows; at a depot you can lay the second with the Double track tool, up to the level's limit. Trains share a station's platforms, each taking a free one where it can.</p>`;
+    .join('')}</table><p class="dim">Bonuses count at both ends of a trip, averaged. Each upgrade lays all the platform tracks its level allows; at a depot you can lay the second with the Double track tool, up to the level's limit. A line reaches one platform track for each track it has: with Lay track, click the end of a platform track to run the line on from that one.</p>`;
 }

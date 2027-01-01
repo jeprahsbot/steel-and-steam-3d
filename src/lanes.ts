@@ -219,6 +219,40 @@ function side(world: World, x: number, y: number, d: number): EdgeSide {
   return { n: halfTracks(world, x, y, d), sign: halfSign(world, x, y, d), gap: gapAt(world, x, y) };
 }
 
+/** The first platform track (counted across the station) that a line of `e` tracks leaving towards d carries on from. */
+export function exitBase(world: World, x: number, y: number, d: number, e: number): number {
+  const n = world.tracksAt(x, y);
+  const st = world.stations.find((s) => s.x === x && s.y === y);
+  const picked = st?.exit?.[d];
+  const base = picked === undefined || picked === null ? Math.floor((n - e) / 2) : picked;
+  return Math.max(0, Math.min(n - e, base));
+}
+
+/**
+ * Which track of the edge (0 to e-1) a half's track w runs on to, or -1 if it ends there. A
+ * station's platform tracks don't come together: the line carries on from as many of them as it
+ * has tracks, and the rest end at buffer stops. Elsewhere the outer tracks merge.
+ */
+function edgeSlot(world: World, x: number, y: number, d: number, s: EdgeSide, w: number, e: number): number {
+  const nx = x + DX[d];
+  const ny = y + DY[d];
+  if (s.n > e && world.stationId[world.idx(x, y)] && !world.stationId[world.idx(nx, ny)] && primaryMask(world, x, y) & (1 << d)) {
+    const j = w - exitBase(world, x, y, d, e);
+    return j >= 0 && j < e ? j : -1;
+  }
+  return edgeIndex(w, s.n, e);
+}
+
+/** True if track k of the half towards d carries on into the next tile (false: it ends at a buffer stop, or there is no track beyond). */
+export function carriesOn(world: World, x: number, y: number, d: number, k: number): boolean {
+  const nx = x + DX[d];
+  const ny = y + DY[d];
+  if (!world.inBounds(nx, ny) || !world.track[world.idx(nx, ny)]) return false;
+  const a = side(world, x, y, d);
+  const b = side(world, nx, ny, opposite(d));
+  return edgeSlot(world, x, y, d, a, worldIndex(k, a.n, a.sign), Math.min(a.n, b.n)) >= 0;
+}
+
 /** Offset of track k of the half towards d where it meets the next tile, along axisNormal(d). */
 export function edgeOffset(world: World, x: number, y: number, d: number, k: number): number {
   const a = side(world, x, y, d);
@@ -227,7 +261,9 @@ export function edgeOffset(world: World, x: number, y: number, d: number, k: num
   if (!world.inBounds(nx, ny) || !world.track[world.idx(nx, ny)]) return layoutOff(world, x, y, worldIndex(k, a.n, a.sign), a.n);
   const b = side(world, nx, ny, opposite(d));
   const e = Math.min(a.n, b.n);
-  return off(edgeIndex(worldIndex(k, a.n, a.sign), a.n, e), e, Math.min(a.gap, b.gap));
+  const slot = edgeSlot(world, x, y, d, a, worldIndex(k, a.n, a.sign), e);
+  if (slot < 0) return layoutOff(world, x, y, worldIndex(k, a.n, a.sign), a.n);
+  return off(slot, e, Math.min(a.gap, b.gap));
 }
 
 /** The tracks of the next tile's half (towards this tile) that track k of the half towards d leads on to, nearest first. */
@@ -238,13 +274,22 @@ export function nextTracks(world: World, x: number, y: number, d: number, k: num
   const b = side(world, nx, ny, opposite(d));
   const e = Math.min(a.n, b.n);
   const wa = worldIndex(k, a.n, a.sign);
-  const target = edgeIndex(wa, a.n, e);
+  const target = edgeSlot(world, x, y, d, a, wa, e);
+  if (target < 0) return [];
   const out: number[] = [];
-  for (let j = 0; j < b.n; j++) if (edgeIndex(worldIndex(j, b.n, b.sign), b.n, e) === target) out.push(j);
+  for (let j = 0; j < b.n; j++) if (edgeSlot(world, nx, ny, opposite(d), b, worldIndex(j, b.n, b.sign), e) === target) out.push(j);
   // Nearest to where the train is (b's half points back, so its world order runs the other way along the axis only if signs differ).
   const pos = a.sign * layoutOff(world, x, y, Math.min(k, a.n - 1), a.n);
   const at = (j: number): number => b.sign * layoutOff(world, nx, ny, j, b.n);
   return out.sort((p, q) => Math.abs(at(p) - pos) - Math.abs(at(q) - pos));
+}
+
+/** The platform track of a station (counted across it, as exitBase counts) nearest a point `across` squares from its centre along axisNormal(d). */
+export function nearestPlatform(world: World, x: number, y: number, across: number): number {
+  const n = world.tracksAt(x, y);
+  let best = 0;
+  for (let w = 1; w < n; w++) if (Math.abs(platformOffset(w, n) - across) < Math.abs(platformOffset(best, n) - across)) best = w;
+  return best;
 }
 
 /** A crossover can go on a straight tile of a line with two or three tracks. */

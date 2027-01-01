@@ -15,7 +15,8 @@ import { generateWorld, toLonLat, toTile } from './mapgen';
 import { Panels, trainName } from './panels';
 import { CARS, MAX_STOPS, SELL_RATE, bestLoco, locoById, newLocosIn, powerOf, showroom, trainPrice, type CarType } from './rolling';
 import { STATION_AXIS_NAMES, STATION_TYPES, groundMoves, annexSpot, buildStation, checkStation, checkUpgrade, placeHome, removeStation, servesText, stationPrice, stationRefund, upgradeInWorld } from './stations';
-import { MAX_PLATFORMS, branchTrackIn, canCrossover, isLineEnd, nearestTrack, primaryMask, trackLine } from './lanes';
+import { MAX_PLATFORMS, axisNormal, branchTrackIn, canCrossover, exitBase, halfTracks, isLineEnd, nearestPlatform, nearestTrack, platformOffset, primaryMask, trackLine } from './lanes';
+import { throatOf } from './view/curves';
 import { INDUSTRY_SIZE_NAMES, TOWN_SIZES, industriesOf, sizeName, townTiles } from './towns';
 import { T, TERRAIN } from './terrain';
 import { CROSSOVER_COST, MAX_OPEN_WATER_SPAN, stepSpeeds, buildDouble, buildPlan, checkCrossover, extraTrackPrice, maxTracks, planDouble, planPath, removalRefund, removeAt, rememberPlan, tilePrice, toggleCrossover, undoPlan, untouched, type BuildOptions, type Plan, type Undo } from './track';
@@ -158,6 +159,8 @@ async function main(): Promise<void> {
     /** The track picked at the end of a double line, for the anchor and for the square under the pointer. */
     anchorTrack: null as number | null,
     hoverTrack: null as { half: number; k: number } | null,
+    /** The platform track pointed at beside one of the player's stations: the line that way can carry on from it. */
+    hoverPlat: null as { st: Station; d: number; w: number; tile: Tile } | null,
     /** Where a drag with the Double track tool began. */
     dragFrom: null as Tile | null,
     lastDir: null as number | null,
@@ -340,6 +343,7 @@ async function main(): Promise<void> {
     }
     if (state.tool !== 'track' || !canBuildHere()) return;
     if (!state.anchor) {
+      if (state.hoverPlat) t = state.hoverPlat.tile;
       if (!world.inBounds(t.x, t.y) || TERRAIN[world.t(t.x, t.y)].openWater) {
         ui.toast('Start the track on land.');
         return;
@@ -351,6 +355,7 @@ async function main(): Promise<void> {
       state.anchor = t;
       state.lastDir = null;
       state.anchorTrack = state.hoverTrack && isLineEnd(world, t.x, t.y) ? state.hoverTrack.k : null;
+      pickPlatform();
       laid = [];
       state.anchorJustSet = true;
       refresh();
@@ -458,6 +463,20 @@ async function main(): Promise<void> {
   /** Lights up one track of a double or triple line. */
   function lightTrack(x: number, y: number, half: number, k: number, color: number): void {
     for (const pts of trackLine(world, x, y, half, k)) overlay.line(pts, Math.max(0.09, 4 * view.unitsPerPixel), color, 0.9, 0.09);
+  }
+
+  /** Makes the line beside a station carry on from the platform track pointed at. */
+  function pickPlatform(): void {
+    const hp = state.hoverPlat;
+    if (!hp) return;
+    const { st, d, w } = hp;
+    const [tx, ty] = [st.x + DX[d], st.y + DY[d]];
+    const e = Math.min(halfTracks(world, tx, ty, opposite(d)), world.tracksAt(st.x, st.y));
+    if (exitBase(world, st.x, st.y, d, e) === w && st.exit?.[d] !== undefined) return;
+    const was = exitBase(world, st.x, st.y, d, e);
+    st.exit = { ...(st.exit ?? {}), [d]: w };
+    redrawTiles([{ x: st.x, y: st.y }, { x: tx, y: ty }]);
+    if (exitBase(world, st.x, st.y, d, e) !== was && world.track[world.idx(tx, ty)] & ~(1 << opposite(d))) ui.toast(`The line now runs on from platform track ${exitBase(world, st.x, st.y, d, e) + 1} at ${st.name}.`);
   }
 
   /** The track a new line joins on a double or triple square when it leaves (or arrives) in direction d. */
@@ -1414,6 +1433,13 @@ async function main(): Promise<void> {
         if (a) lightTrack(first.x, first.y, a.half, a.k, lit);
         if (b) lightTrack(last.nx, last.ny, b.half, b.k, lit);
       } else if (!state.anchor && h && state.hoverTrack) lightTrack(h.x, h.y, state.hoverTrack.half, state.hoverTrack.k, lit);
+      else if (!state.anchor && state.hoverPlat) {
+        const { st, d, w } = state.hoverPlat;
+        const [nx, ny] = axisNormal(d);
+        const o = platformOffset(w, world.tracksAt(st.x, st.y));
+        const at = (f: number): [number, number] => [st.x + 0.5 + nx * o + DX[d] * f, st.y + 0.5 + ny * o + DY[d] * f];
+        overlay.line([at(0.1), at(0.95)], Math.max(0.09, 4 * view.unitsPerPixel), lit, 0.9, 0.09);
+      }
       else if (state.anchor) {
         const k = state.anchorTrack;
         const near = k === null ? null : nearestTrack(world, state.anchor.x, state.anchor.y, 0.5, 0.5);
@@ -1485,7 +1511,9 @@ async function main(): Promise<void> {
         );
       } else {
         ui.planInfo(
-          state.hoverTrack && h
+          state.hoverPlat
+            ? 'Click to run the line on from the <span class="lit">lit platform track</span>. Point at another to pick that; the rest end at buffer stops.'
+            : state.hoverTrack && h
             ? isLineEnd(world, h.x, h.y)
               ? 'Click to carry on the <span class="lit">lit track</span>. Point at the other one to pick that; the rest end at buffer stops.'
               : 'Click to start a branch here. It joins the track on the side it leaves from, <span class="lit">lit</span> as you move.'
@@ -1580,9 +1608,27 @@ async function main(): Promise<void> {
     const t = mouse.over ? tileAt(mouse.x, mouse.y) : null;
     state.hover = t && world.inBounds(t.x, t.y) ? t : null;
     state.hoverTrack = null;
+    state.hoverPlat = null;
     if (state.hover && state.tool === 'track') {
       const p = view.groundAt(mouse.x, mouse.y);
       state.hoverTrack = nearestTrack(world, state.hover.x, state.hover.y, p.x - state.hover.x, p.y - state.hover.y);
+      // Beside one of your stations: the platform track nearest the pointer (the outer ones lie over the next squares).
+      for (let q = 0; q < 9 && !state.hoverPlat; q++) {
+        const [tx, ty] = [state.hover.x + [0, 0, 0, 1, -1, 1, 1, -1, -1][q], state.hover.y + [0, 1, -1, 0, 0, 1, -1, 1, -1][q]];
+        const to = throatOf(world, tx, ty);
+        if (to < 0) continue;
+        const [sx, sy] = [tx + DX[to], ty + DY[to]];
+        const st = world.stations.find((z) => z.x === sx && z.y === sy);
+        if (!st || ownerOf(st) !== 0) continue;
+        const [nx, ny] = axisNormal(to);
+        const len = Math.hypot(DX[to], DY[to]);
+        const along = ((p.x - tx - 0.5) * DX[to] + (p.y - ty - 0.5) * DY[to]) / len;
+        const across = (p.x - sx - 0.5) * nx + (p.y - sy - 0.5) * ny;
+        const n = world.tracksAt(sx, sy);
+        if (Math.abs(along) > len / 2 || Math.abs(across) > platformOffset(n - 1, n) + 0.2) continue;
+        if (q > 0 && Math.abs(across) < 0.5) continue;
+        state.hoverPlat = { st, d: opposite(to), w: nearestPlatform(world, sx, sy, across), tile: { x: tx, y: ty } };
+      }
     }
     refresh();
   }
