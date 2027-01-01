@@ -3,7 +3,7 @@
 // placed with the same curve, so wheels stay on rails. Drawing only: nothing here changes a rule.
 
 import { DX, DY, Kind, opposite, turnSize, type Tile, type World } from '../world';
-import { axisNormal, branchTrackIn, carriesOn, centreOffset, edgeOffset, halfTracks, nextTracks, primaryMask, type LaneRun } from '../lanes';
+import { axisNormal, branchTrackIn, carriesOn, centreOffset, edgeOffset, halfTracks, lineShift, nextTracks, primaryMask, type LaneRun } from '../lanes';
 
 export type P2 = [number, number];
 
@@ -84,7 +84,10 @@ function halfAt(world: World, x: number, y: number, d: number, k: number, t: num
   const [nx, ny] = axisNormal(d);
   const c = centreOffset(world, x, y, d, k);
   const e = edgeOffset(world, x, y, d, k);
-  let o = c + (e - c) * ease(t);
+  // A line drifting back to the middle after a station does it evenly, not in a step on every square.
+  const [qx, qy] = [x + DX[d], y + DY[d]];
+  const even = lineShift(world, x, y) !== 0 && world.inBounds(qx, qy) && halfTracks(world, qx, qy, opposite(d)) === halfTracks(world, x, y, d);
+  let o = c + (e - c) * (even ? t : ease(t));
   if (world.stationId[world.idx(x, y)]) {
     if (throatOf(world, x + DX[d], y + DY[d]) === opposite(d)) o = c + (e - c) * ease(Math.max(0, (t / 2 - 0.5 + LEAD) / (1 + LEAD)));
   } else if (far >= 0) {

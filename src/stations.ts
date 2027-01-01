@@ -4,10 +4,11 @@ import { SCALE } from './units';
 
 import { INDUSTRY } from './cargo';
 import { priced } from './rates';
-import { MAX_LINE_TRACKS, MAX_PLATFORMS, stationGround } from './lanes';
+import { MAX_LINE_TRACKS, MAX_PLATFORMS, axisNormal, platformOffset, stationAxis, stationGround } from './lanes';
+import { TERRAIN } from './terrain';
 import { applyMoves, buildPlan, planMoves, planPath, type Move, type Plan } from './track';
 import { townNear } from './towns';
-import { Kind, World, ownerOf, type City, type Industry, type Station, type StationKind, type Tile } from './world';
+import { DX, DY, Kind, World, ownerOf, type City, type Industry, type Station, type StationKind, type Tile } from './world';
 
 export interface StationInfo {
   name: string;
@@ -145,8 +146,21 @@ export function groundMoves(
   world.track[i] |= extraMask;
   world.lanes[i] = tracks;
   const ground = stationGround(world, { ...st, id: 0, name: '', town: null } as Station);
+  // Platforms, their tracks (out to the buffer stops either end) and the building all stand on dry land. [Owner, 2027-01-01]
+  let wet = ground.some((g) => TERRAIN[world.t(g.x, g.y)].water);
+  const d = stationAxis(world.track[i]);
+  const [nx, ny] = axisNormal(d);
+  const len = Math.hypot(DX[d], DY[d]);
+  for (let w = 0; w < tracks && !wet; w++) {
+    const o = platformOffset(w, tracks);
+    for (const along of [-1, -0.5, 0, 0.5, 1]) {
+      const [px, py] = [Math.floor(st.x + 0.5 + (DX[d] / len) * along * len + nx * o), Math.floor(st.y + 0.5 + (DY[d] / len) * along * len + ny * o)];
+      if (world.inBounds(px, py) && TERRAIN[world.t(px, py)].water) wet = true;
+    }
+  }
   world.track[i] = mask;
   world.lanes[i] = lanes;
+  if (wet && tracks > 1) return tracks > lanes && lanes > 0 && world.stationId[i] ? 'No room: the extra platform tracks would stand in the water' : 'No room: the platforms would stand in the water';
   const inWay: Industry[] = [];
   for (const g of ground) {
     const ind = world.industryAt(g.x, g.y);
@@ -287,18 +301,27 @@ export function placeHome(world: World, townName: string, owner = 0): Station | 
   for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) spots.push({ x: c.x + dx, y: c.y + dy });
   spots.sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y));
   // Just the terminal, with all its platform tracks and no line laid: the player chooses where it goes. [Owner, 2026-12-25]
-  for (const at of spots) {
-    for (let axis = 0; axis < STATION_AXES.length; axis++) {
-      if (world.track[world.idx(at.x, at.y)]) continue;
-      const check = checkStation(world, at.x, at.y, owner, axis);
-      if (!check.ok || check.site.kind !== 'depot' || check.site.town.name !== townName) continue;
-      const { station } = buildStation(world, at.x, at.y, owner, axis);
-      station.kind = 'terminal';
-      station.free = true;
-      const moves = groundMoves(world, station, 0, MAX_PLATFORMS.terminal);
-      if (typeof moves !== 'string') applyMoves(world, moves);
-      world.lanes[world.idx(at.x, at.y)] = MAX_PLATFORMS.terminal;
-      return station;
+  // First a spot where all six platform tracks stand on dry land with nothing to move; failing that, any spot.
+  for (const strict of [true, false]) {
+    for (const at of spots) {
+      for (let axis = 0; axis < STATION_AXES.length; axis++) {
+        if (!world.inBounds(at.x, at.y) || world.track[world.idx(at.x, at.y)]) continue;
+        const check = checkStation(world, at.x, at.y, owner, axis);
+        if (!check.ok || check.site.kind !== 'depot' || check.site.town.name !== townName) continue;
+        if (strict) {
+          const [dx, dy] = STATION_AXES[axis];
+          let extra = 0;
+          for (let q = 0; q < 8; q++) if ((DX[q] === dx && DY[q] === dy) || (DX[q] === -dx && DY[q] === -dy)) extra |= 1 << q;
+          if (typeof groundMoves(world, { x: at.x, y: at.y, kind: 'terminal', industryId: null }, extra, MAX_PLATFORMS.terminal, check.track) === 'string') continue;
+        }
+        const { station } = buildStation(world, at.x, at.y, owner, axis);
+        station.kind = 'terminal';
+        station.free = true;
+        const moves = groundMoves(world, station, 0, MAX_PLATFORMS.terminal);
+        if (typeof moves !== 'string') applyMoves(world, moves);
+        world.lanes[world.idx(at.x, at.y)] = MAX_PLATFORMS.terminal;
+        return station;
+      }
     }
   }
   return null;

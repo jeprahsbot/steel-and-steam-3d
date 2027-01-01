@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { throatOf } from './curves';
+import { lineShift } from '../lanes';
 import { T } from '../terrain';
 import { Kind, DX, DY, INDUSTRY_SPAN, type City, type World } from '../world';
 import { townTiles } from '../towns';
@@ -221,7 +222,7 @@ export class Scenery {
         if (!mask || world.kind[i] === Kind.Tunnel) continue;
         const to = throatOf(world, x, y);
         const wide = to >= 0 ? world.tracksAt(x + DX[to], y + DY[to]) * 0.8 : world.lanes[i];
-        const reach = gap + (Math.max(1, wide) - 1) * 0.17;
+        const reach = gap + (Math.max(1, wide) - 1) * 0.17 + lineShift(world, x, y);
         const cx = px - x - 0.5;
         const cz = pz - y - 0.5;
         for (let d = 0; d < 8; d++) {

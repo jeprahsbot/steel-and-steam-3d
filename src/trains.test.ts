@@ -7,7 +7,7 @@ import { T, type TerrainId } from './terrain';
 import { buildDouble, buildPlan, planDouble, planPath } from './track';
 import { TrainSystem, type RouteStop } from './trains';
 import { DX, DY, World, opposite, type Station, type Tile } from './world';
-import { centreOffset, nextTracks, platformOffset } from './lanes';
+import { centreOffset, edgeOffset, nextTracks, platformOffset } from './lanes';
 
 const OPTS = { bridge: 'wooden', mountains: 'over' } as const;
 
@@ -157,6 +157,33 @@ describe('stations', () => {
     expect(leaving(E)).toHaveLength(1);
     expect(Math.abs(across(E))).toBeCloseTo(Math.abs(platformOffset(5, 6)), 6);
     expect(nextTracks(world, 6, 5, W, 0)).toEqual(leaving(E));
+  });
+
+  it('run the line straight on from its platform track, then bring it back to the middle of its squares', () => {
+    const world = flat();
+    lay(world, { x: 2, y: 5 }, { x: 28, y: 5 });
+    const st = depot(world, 5, 5);
+    upgradeInWorld(world, st);
+    upgradeInWorld(world, st);
+    const E = [0, 1, 2, 3, 4, 5, 6, 7].find((d) => DX[d] === 1 && DY[d] === 0)!;
+    const W = opposite(E);
+    st.exit = { [E]: 5 };
+    const k = [0, 1, 2, 3, 4, 5].find((j) => nextTracks(world, 5, 5, E, j).length > 0)!;
+    const at = centreOffset(world, 5, 5, E, k);
+    expect(Math.abs(at)).toBeCloseTo(Math.abs(platformOffset(5, 6)), 6);
+    // No bend at the station's edge or on the squares just beyond it.
+    expect(edgeOffset(world, 5, 5, E, k)).toBeCloseTo(at, 6);
+    expect(centreOffset(world, 6, 5, E, 0)).toBeCloseTo(at, 6);
+    expect(centreOffset(world, 7, 5, E, 0)).toBeCloseTo(at, 6);
+    // Further out it is back in the middle, and every piece meets the next exactly on the way.
+    expect(centreOffset(world, 20, 5, E, 0)).toBeCloseTo(0, 6);
+    for (let x = 5; x < 20; x++) expect(edgeOffset(world, x, 5, E, x === 5 ? k : 0)).toBeCloseTo(edgeOffset(world, x + 1, 5, W, 0), 6);
+    let last = Math.abs(at);
+    for (let x = 6; x <= 20; x++) {
+      const o = Math.abs(centreOffset(world, x, 5, E, 0));
+      expect(o).toBeLessThanOrEqual(last + 1e-9);
+      last = o;
+    }
   });
 
   it('lay every platform track the new level allows with each upgrade', () => {

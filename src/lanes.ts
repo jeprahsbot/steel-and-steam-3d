@@ -7,7 +7,7 @@
 // across its axis, and at the edge they meet the tracks of the next square. Where the two
 // counts differ the outer tracks merge, so a station's platform tracks fan into the line.
 
-import { DX, DY, type Station, type StationKind, type Tile, World, opposite } from './world';
+import { DX, DY, Kind, type Station, type StationKind, type Tile, World, opposite } from './world';
 
 /** Most parallel tracks on a line. [RR] */
 export const MAX_LINE_TRACKS = 3;
@@ -108,13 +108,15 @@ export function centreOffset(world: World, x: number, y: number, d: number, k: n
     const [nx, ny] = axisNormal(d);
     return px * nx + py * ny;
   }
-  return halfSign(world, x, y, d) * layoutOff(world, x, y, Math.min(k, n - 1), n);
+  const sign = halfSign(world, x, y, d);
+  return sign * layoutOff(world, x, y, Math.min(k, n - 1), n) + centreShift(world, x, y, worldIndex(Math.min(k, n - 1), n, sign), n);
 }
 
 /** Centre point of track k of the half towards d, relative to the tile centre. */
 export function trackCentre(world: World, x: number, y: number, d: number, k: number): [number, number] {
   const n = halfTracks(world, x, y, d);
-  const o = halfSign(world, x, y, d) * layoutOff(world, x, y, Math.min(k, n - 1), n);
+  const sign = halfSign(world, x, y, d);
+  const o = sign * layoutOff(world, x, y, Math.min(k, n - 1), n) + centreShift(world, x, y, worldIndex(Math.min(k, n - 1), n, sign), n);
   const [nx, ny] = axisNormal(d);
   return [nx * o, ny * o];
 }
@@ -253,6 +255,88 @@ export function carriesOn(world: World, x: number, y: number, d: number, k: numb
   return edgeSlot(world, x, y, d, a, worldIndex(k, a.n, a.sign), Math.min(a.n, b.n)) >= 0;
 }
 
+/*
+ * Track leaving a station runs straight on from its platform track: for SHIFT_HOLD squares it
+ * keeps that track's place across the line, then over SHIFT_FADE squares it drifts back to the
+ * middle of its squares. Only plain straight line along the station's own direction is moved;
+ * a bend, junction, bridge or crossover on the way takes the line back to the middle at once.
+ * [Owner, 2027-01-01]
+ */
+export const SHIFT_HOLD = 2;
+export const SHIFT_FADE = 6;
+
+/** Plain straight line along d with e tracks: the only kind of square that is moved across. */
+function straightOn(world: World, x: number, y: number, d: number, e: number): boolean {
+  const i = world.idx(x, y);
+  return (
+    !world.stationId[i] && world.kind[i] === Kind.Plain && !world.crossover[i] && !world.single[i] && world.tracksAt(x, y) === e && world.track[i] === ((1 << d) | (1 << opposite(d)))
+  );
+}
+const plainEnd = (world: World, x: number, y: number): boolean => {
+  const i = world.idx(x, y);
+  return world.stationId[i] !== 0 || (world.kind[i] === Kind.Plain && !world.crossover[i]);
+};
+
+/** The station straight ahead from (x, y) going d, over plain straight line only: how many squares off, and where track `slot` of the line lies across it. */
+function stationAhead(world: World, x: number, y: number, d: number, slot: number, e: number): { dist: number; at: number } | null {
+  for (let i = 0; i <= SHIFT_HOLD + SHIFT_FADE; i++) {
+    const [tx, ty] = [x + DX[d] * i, y + DY[d] * i];
+    if (!world.inBounds(tx, ty)) return null;
+    if (world.stationId[world.idx(tx, ty)]) {
+      const n = world.tracksAt(tx, ty);
+      const back = opposite(d);
+      if (n < e || !(primaryMask(world, tx, ty) & (1 << back)) || !(world.track[world.idx(tx, ty)] & (1 << back))) return null;
+      return { dist: i, at: platformOffset(exitBase(world, tx, ty, back, e) + slot, n) };
+    }
+    if (!straightOn(world, tx, ty, d, e)) return null;
+  }
+  return null;
+}
+
+/** How far across track `slot` (of e) is moved where (x, y) meets the next square towards d. */
+function edgeShift(world: World, x: number, y: number, d: number, slot: number, e: number): number {
+  const [qx, qy] = [x + DX[d], y + DY[d]];
+  if (!world.inBounds(qx, qy)) return 0;
+  if (world.stationId[world.idx(x, y)] && world.stationId[world.idx(qx, qy)]) return 0;
+  const f = plainEnd(world, x, y) ? stationAhead(world, qx, qy, d, slot, e) : null;
+  const g = plainEnd(world, qx, qy) ? stationAhead(world, x, y, opposite(d), slot, e) : null;
+  const near = !f ? g : !g ? f : f.dist < g.dist ? f : g.dist < f.dist ? g : d < opposite(d) ? f : g;
+  if (!near) return 0;
+  const t = Math.max(0, Math.min(1, (near.dist - SHIFT_HOLD) / SHIFT_FADE));
+  return (near.at - off(slot, e, LINE_GAP)) * (1 - t * t * (3 - 2 * t));
+}
+
+/** How far across track w (of n, counted across the line) is moved at the centre of a line square: the mean of its ends. */
+export function centreShift(world: World, x: number, y: number, w: number, n: number): number {
+  const i = world.idx(x, y);
+  const mask = world.track[i];
+  if (!mask || world.stationId[i] || world.single[i] || world.kind[i] !== Kind.Plain || world.crossover[i]) return 0;
+  let a = -1;
+  let b = -1;
+  for (let d = 0; d < 8; d++) if (mask & (1 << d)) {
+    if (a < 0) a = d;
+    else if (b < 0) b = d;
+    else return 0;
+  }
+  if (b >= 0 && b !== opposite(a)) return 0;
+  let sum = 0;
+  let arms = 0;
+  for (const d of b < 0 ? [a] : [a, b]) {
+    const [qx, qy] = [x + DX[d], y + DY[d]];
+    if (!world.inBounds(qx, qy) || !world.track[world.idx(qx, qy)]) continue;
+    const e = Math.min(n, halfTracks(world, qx, qy, opposite(d)));
+    sum += edgeShift(world, x, y, d, edgeIndex(w, n, e), e);
+    arms++;
+  }
+  return arms ? sum / arms : 0;
+}
+
+/** The furthest any track on a square is moved across, in squares: trees and houses keep that much further off. */
+export function lineShift(world: World, x: number, y: number): number {
+  const n = world.tracksAt(x, y);
+  return Math.max(Math.abs(centreShift(world, x, y, 0, n)), Math.abs(centreShift(world, x, y, n - 1, n)));
+}
+
 /** Offset of track k of the half towards d where it meets the next tile, along axisNormal(d). */
 export function edgeOffset(world: World, x: number, y: number, d: number, k: number): number {
   const a = side(world, x, y, d);
@@ -263,7 +347,7 @@ export function edgeOffset(world: World, x: number, y: number, d: number, k: num
   const e = Math.min(a.n, b.n);
   const slot = edgeSlot(world, x, y, d, a, worldIndex(k, a.n, a.sign), e);
   if (slot < 0) return layoutOff(world, x, y, worldIndex(k, a.n, a.sign), a.n);
-  return off(slot, e, Math.min(a.gap, b.gap));
+  return off(slot, e, Math.min(a.gap, b.gap)) + edgeShift(world, x, y, d, slot, e);
 }
 
 /** The tracks of the next tile's half (towards this tile) that track k of the half towards d leads on to, nearest first. */

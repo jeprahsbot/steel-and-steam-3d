@@ -3,7 +3,7 @@
 // y, and y is up. The camera looks from the south-east, so far away is up the screen.
 
 import * as THREE from 'three';
-import { stationGround } from '../lanes';
+import { SHIFT_FADE, SHIFT_HOLD, stationGround } from '../lanes';
 import type { Train } from '../trains';
 import { INDUSTRY_SPAN, Kind, DX, DY, ownerOf, type Station, type Tile, type World } from '../world';
 import { BLOCK, Ground } from './ground';
@@ -359,8 +359,11 @@ export class View {
       // Two squares wider: a new bridge lifts the line leading to it.
       this.ground.update(x0 - 2, y0 - 2, x1 + 2, y1 + 2);
       this.scenery.invalidate(x0 - 2, y0 - 2, x1 + 2, y1 + 2);
-      for (let by = Math.floor((y0 - 2) / BLOCK); by <= Math.floor((y1 + 2) / BLOCK); by++)
-        for (let bx = Math.floor((x0 - 2) / BLOCK); bx <= Math.floor((x1 + 2) / BLOCK); bx++) this.dropTrack(by * this.scenery.nx + bx);
+      // Track is redrawn further out: a line runs straight on from its platform track for some squares past a station.
+      const far = SHIFT_HOLD + SHIFT_FADE + 2;
+      this.scenery.invalidate(x0 - far, y0 - far, x1 + far, y1 + far);
+      for (let by = Math.floor((y0 - far) / BLOCK); by <= Math.floor((y1 + far) / BLOCK); by++)
+        for (let bx = Math.floor((x0 - far) / BLOCK); bx <= Math.floor((x1 + far) / BLOCK); bx++) this.dropTrack(by * this.scenery.nx + bx);
     }
     this.ribbonStale = true;
     this.trains.trackChanged();
