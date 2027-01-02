@@ -12,6 +12,7 @@ import { Heights } from './heights';
 import { lin, modelMaterial } from './kit3';
 import { Labels } from './labels';
 import { Tags } from './tags';
+import { Signals } from './signals';
 import { DUSK, SKY, SUN_DIR, makeRenderer, makeSun, skyReflection } from './light';
 import { Overlay3 } from './overlay3';
 import { Scenery, eraOf } from './scenery';
@@ -142,6 +143,8 @@ export class View {
     this.ring.renderOrder = 7;
     this.ring.visible = false;
     this.signTex = [signTexture('#ff5a4a'), signTexture('#ffb43a')];
+    this.posts = new Signals(world, this.heights);
+    this.scene.add(this.posts.group);
     this.scene.add(this.ground.group, this.scenery.group, this.trackGroup, this.stationGroup, this.trains.group, this.smoke.mesh, this.overlay.group, this.lamps, this.dots, this.ring);
     this.resize();
   }
@@ -368,6 +371,7 @@ export class View {
     this.ribbonStale = true;
     this.shadowStale = 3;
     this.trains.trackChanged();
+    this.posts.trackChanged();
     for (const s of this.stations.values()) if (tiles.some((t) => Math.abs(t.x - s.st.x) <= 2 && Math.abs(t.y - s.st.y) <= 2)) this.placeStation(s.st);
   }
   private dropTrack(key: number): void {
@@ -631,6 +635,7 @@ export class View {
       if (this.shadowStale > 0) this.shadowStale--;
     }
   }
+  private posts!: Signals;
   private shadowKey = '';
   private blocksSeen = 0;
   /** Frames for which the shadows are still to be drawn afresh, after something on the map changed. */
@@ -706,6 +711,8 @@ export class View {
     this.smoke.mesh.visible = !wide;
     for (const s of this.stations.values()) s.mesh.visible = Math.hypot(s.st.x - n.x, s.st.y - n.z) < (low ? LOW_FAR : n.wide * 1.3);
 
+    this.posts.group.visible = !wide;
+    if (!wide && this.posts.update(trains)) this.shadowStale = Math.max(this.shadowStale, 1);
     this.trains.group.visible = !map;
     if (map) this.trains.placed = [];
     else this.trains.draw(trains, n.x, n.z, low ? LOW_FAR * 0.7 : n.wide * 1.05 + 1, n.wide < 26 ? 0 : wide ? 2 : 1, dt * pace, this.clock);

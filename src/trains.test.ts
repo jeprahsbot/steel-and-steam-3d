@@ -400,7 +400,7 @@ describe('trains', () => {
     expect(closest).toBeLessThan(0.6);
   });
 
-  it('wait for a single-track stretch even where the rest is double', () => {
+  it('wait at the points for a single-track stretch, and go on when it clears', () => {
     const world = flat();
     lay(world, { x: 2, y: 5 }, { x: 26, y: 5 });
     buildDouble(world, planDouble(world, { x: 2, y: 5 }, { x: 12, y: 5 }));
@@ -410,7 +410,36 @@ describe('trains', () => {
     const t1 = sys.buy(a.id, 'lark', [], [stop(a.id), stop(b.id)]);
     const t2 = sys.buy(b.id, 'lark', [], [stop(b.id), stop(a.id)]);
     sys.update(1);
-    expect([t1.state, t2.state].sort()).toEqual(['running', 'stopped']);
+    // Both set off: the one on the double line has it only as far as the points at its end.
+    expect([t1.state, t2.state]).toEqual(['running', 'running']);
+    expect(t1.hold).toBe(10);
+    let waited = false;
+    let [at1, at2] = [false, false];
+    for (let i = 0; i < 900 && !(at1 && at2); i++) {
+      sys.update(0.1);
+      const head = sys.vehicles(t1)[0];
+      // It never goes past the points while the other train is on the single line.
+      if (t1.state === 'running' && t1.hold != null) expect(head.x).toBeLessThan(12.6);
+      if (t1.status.startsWith('Waiting at the points')) waited = true;
+      // No two trains on one track of a square.
+      const seen = new Set<string>();
+      for (const t of [t1, t2]) {
+        if (t.state !== 'running') continue;
+        const mine = new Set<string>();
+        for (const v of sys.vehicles(t)) {
+          const ti = world.idx(Math.floor(v.x), Math.floor(v.y));
+          if (!world.stationId[ti]) mine.add(`${ti}:${Math.round(v.y * 20)}`);
+        }
+        for (const k of mine) {
+          expect(seen.has(k)).toBe(false);
+          seen.add(k);
+        }
+      }
+      if (t1.state === 'stopped' && t1.at.x === b.x) at1 = true;
+      if (t2.state === 'stopped' && t2.at.x === a.x) at2 = true;
+    }
+    expect(waited).toBe(true);
+    expect(at1 && at2).toBe(true);
   });
 
   it('pass through each other on Easy, the lower-priority train slowing down', () => {

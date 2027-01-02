@@ -1,7 +1,7 @@
 import { TILES_PER_KMH_DAY as TILES_PER_KMH_DAY_UNITS } from './units';
 // Trains: buying, routes, movement and automatic signalling (DESIGN.md §9–11).
 //
-// Signalling: every station is a block boundary. Before leaving a station a
+// Signalling: every station is a block boundary, and so are points a train can wait at (holdAt). Before leaving a station a
 // train books every tile up to the next station on its line (a stop or one it
 // passes) and only leaves once all of them are free; if the block ahead is busy
 // it waits in the station. It hands tiles back as its last car clears them.
@@ -100,6 +100,8 @@ export interface Train {
   sharing: boolean;
   /** Overlapping another train and giving way to it right now. */
   givingWay: boolean;
+  /** It has the line only as far as this tile of its path: it stops there, at the points, until the rest is clear. */
+  hold?: number | null;
   /** Day it last had a service (or was new), and days a breakdown still holds it. Only with the breakdowns setting. */
   serviced: number;
   broken: number;
@@ -319,7 +321,7 @@ export class TrainSystem {
     for (const o of this.trains) {
       if (o === except) continue;
       if (o.state === 'stopped' && o.at.x === st.x && o.at.y === st.y) used.add(o.track);
-      else if (o.path && o.run) {
+      else if (o.path && o.run && o.hold == null) {
         const end = o.path.tiles[o.path.tiles.length - 1];
         if (end.x === st.x && end.y === st.y) used.add(o.run.inT[o.path.tiles.length - 1]);
       }
@@ -453,6 +455,123 @@ export class TrainSystem {
     return this.world.stationId[i] !== 0;
   }
 
+  /** Is a track of a tile free for this train? */
+  private freeFor(t: Train): (i: number, k: number) => boolean {
+    return (i, k) => {
+      const owners = this.booked.get(i * 8 + k);
+      return !owners || owners.every((o) => o === t.id);
+    };
+  }
+
+  /**
+   * A track for each tile of a path, starting on track `start`. A train doesn't pull onto a platform
+   * track another train is standing on or running to. Not for ever, and not if the train in its way is
+   * itself held up waiting (two trains swapping ends of a single line would never move). [Owner, 2027-01-01]
+   */
+  private lanesFor(t: Train, p: Path, start: number, share = false, anyPlatform = false): LaneRun | null {
+    const world = this.world;
+    const waited = this.day - (t.waitingSince ?? this.day);
+    const end = p.tiles[p.tiles.length - 1];
+    const endSt = world.stationAt(end.x, end.y);
+    const used = endSt ? this.platformsInUse(endSt, t) : new Set<number>();
+    const strict = !share && !anyPlatform && endSt && waited < WAIT_DAYS && !this.trains.some((o) => o !== t && o.state === 'stopped' && o.waitingSince !== null && o.at.x === endSt.x && o.at.y === endSt.y);
+    return assignTracks(world, p.tiles, p.dirs, start, share ? () => true : this.freeFor(t), (k) => (used.has(k) ? 1 : 0), strict ? 0 : Infinity);
+  }
+
+  /**
+   * The furthest points a train can run to and wait at when the line beyond is not clear: the last
+   * square before the line narrows or another line joins it. It must leave a track beside it free for
+   * trains the other way (on Hard; otherwise it may also wait on a single line before a junction).
+   * Returns the tile of the path, its tracks that far and its tracks beyond (whatever is on them). [Owner, 2027-01-02]
+   */
+  private holdAt(t: Train, p: Path, start: number, from = 0): { k: number; near: LaneRun; far: LaneRun } | null {
+    const world = this.world;
+    const free = this.freeFor(t);
+    const m = p.tiles.length - 1;
+    for (let k = m - 1; k > from; k--) {
+      const i = world.idx(p.tiles[k].x, p.tiles[k].y);
+      const j = world.idx(p.tiles[k + 1].x, p.tiles[k + 1].y);
+      if (this.stationTileIdx(i)) continue;
+      const n = Math.max(1, world.lanes[i]);
+      void j;
+      if (!waitingPoint(world, p.tiles[k].x, p.tiles[k].y, p.dirs[k])) continue;
+      const near = assignTracks(world, p.tiles.slice(from, k + 1), p.dirs.slice(from, k), start, free);
+      if (!near) continue;
+      const mine = near.inT[k - from];
+      let beside = false;
+      for (let q = 0; q < n; q++) if (q !== mine && free(i, q)) beside = true;
+      if (!beside && (this.traffic === 'hard' || n > 1)) continue;
+      const far = assignTracks(world, p.tiles.slice(k), p.dirs.slice(k), mine, () => true);
+      if (!far) continue;
+      return { k, near, far };
+    }
+    return null;
+  }
+
+  /** Books a train's track on tiles a+1..b of its path. */
+  private book(t: Train, a: number, b: number): void {
+    const p = t.path!;
+    const lanes = t.run!;
+    for (let k = a + 1; k <= b; k++) {
+      const i = this.world.idx(p.tiles[k].x, p.tiles[k].y);
+      if (this.stationTileIdx(i)) continue;
+      for (const tr of new Set([lanes.inT[k], lanes.outT[k]])) {
+        if (k === p.tiles.length - 1 && tr !== lanes.inT[k]) continue;
+        const key = i * 8 + tr;
+        const held = this.booked.get(key);
+        if (held) held.push(t.id);
+        else this.booked.set(key, [t.id]);
+        t.booked.push([k, key]);
+      }
+    }
+  }
+
+  /** A train stopping at the points asks for the line beyond: all of it, or as far as the next points. */
+  private tryOn(t: Train): void {
+    const p = t.path!;
+    const run = t.run!;
+    const k = t.hold!;
+    const m = p.tiles.length - 1;
+    const rest: Path = { tiles: p.tiles.slice(k), dirs: p.dirs.slice(k), cum: p.cum.slice(k), length: p.length };
+    const end = this.world.stationAt(p.tiles[m].x, p.tiles[m].y);
+    const splice = (from: number, r: LaneRun, upTo: number): void => {
+      for (let q = from; q <= upTo; q++) {
+        if (q > from) run.inT[q] = r.inT[q - from];
+        run.outT[q] = r.outT[q - from];
+      }
+    };
+    let far = this.lanesFor(t, rest, run.inT[k]);
+    const waited = this.day - (t.waitingSince ?? this.day);
+    // Not for ever: two trains may each be waiting for the other. [Ours]
+    if (!far && this.traffic !== 'hard' && waited >= WAIT_DAYS) {
+      far = this.lanesFor(t, rest, run.inT[k], true);
+      if (far) t.sharing = true;
+    }
+    if (far) {
+      splice(k, far, m);
+      this.book(t, k, m);
+      t.hold = null;
+      this.stopWaiting(t);
+      t.status = t.status.replace(/^Waiting at the points[^:]*: r/, 'R');
+      t.problem = false;
+      return;
+    }
+    const on = this.holdAt(t, rest, run.inT[k]);
+    if (on) {
+      splice(k, on.near, k + on.k);
+      splice(k + on.k, on.far, m);
+      this.book(t, k, k + on.k);
+      t.hold = k + on.k;
+      return;
+    }
+    t.wait = RETRY_DAYS / 4;
+    if (p.cum[k] - t.headDist < 0.05) {
+      t.waitingSince ??= this.day;
+      const why = this.lanesFor(t, rest, run.inT[k], false, true) ? `for a platform track at ${end?.name ?? 'the station'}` : 'for the line to clear';
+      if (!t.status.startsWith('Waiting at the points')) t.status = `Waiting at the points ${why}: ${t.status.replace(/^R/, 'r')}`;
+    }
+  }
+
   private tryDepart(t: Train): void {
     const world = this.world;
     if (t.loadingFull && this.cargo) {
@@ -498,10 +617,7 @@ export class TrainSystem {
       t.wait = RETRY_DAYS;
       return;
     }
-    const trackFree = (i: number, k: number): boolean => {
-      const owners = this.booked.get(i * 8 + k);
-      return !owners || owners.every((o) => o === t.id);
-    };
+    const trackFree = this.freeFor(t);
     // A tile is full when every one of its tracks is booked by another train.
     const full = (i: number): boolean => {
       if (this.stationTileIdx(i)) return false;
@@ -509,17 +625,7 @@ export class TrainSystem {
       for (let k = 0; k < n; k++) if (trackFree(i, k)) return false;
       return true;
     };
-    // A train doesn't pull onto a platform track another train is standing on or running to: it waits
-    // where it is. Not for ever, and not if the train in its way is itself held up waiting (two trains
-    // swapping ends of a single line would never move). [Owner, 2027-01-01]
-    const waited = this.day - (t.waitingSince ?? this.day);
-    const tracksFor = (p: Path, share = false, anyPlatform = false): LaneRun | null => {
-      const end = p.tiles[p.tiles.length - 1];
-      const endSt = world.stationAt(end.x, end.y);
-      const used = endSt ? this.platformsInUse(endSt, t) : new Set<number>();
-      const strict = !share && !anyPlatform && endSt && waited < WAIT_DAYS && !this.trains.some((o) => o !== t && o.state === 'stopped' && o.waitingSince !== null && o.at.x === endSt.x && o.at.y === endSt.y);
-      return assignTracks(world, p.tiles, p.dirs, t.track, share ? () => true : trackFree, (k) => (used.has(k) ? 1 : 0), strict ? 0 : Infinity);
-    };
+    const tracksFor = (p: Path, share = false, anyPlatform = false): LaneRun | null => this.lanesFor(t, p, t.track, share, anyPlatform);
     // The best line, ignoring other trains. If its first block is busy, look
     // for a way round that avoids every booked tile.
     let path = findPath(world, t.at, t.heading, st);
@@ -563,6 +669,21 @@ export class TrainSystem {
     const claimed = (p: Path): boolean => claims.size > 0 && p.tiles.some((q) => claims.has(world.idx(q.x, q.y)));
     let run = claimed(block) ? null : tracksFor(block);
     let sharing = false;
+    // The line is not clear all the way: run as far as the last points before the trouble and wait there.
+    let hold: number | null = null;
+    if (!run && !claimed(block)) {
+      const h = this.holdAt(t, block, t.track);
+      if (h) {
+        const m = block.tiles.length - 1;
+        run = { inT: new Array<number>(m + 1).fill(0), outT: new Array<number>(m + 1).fill(0) };
+        for (let q = 0; q <= h.k; q++) [run.inT[q], run.outT[q]] = [h.near.inT[q], h.near.outT[q]];
+        for (let q = h.k; q <= m; q++) {
+          if (q > h.k) run.inT[q] = h.far.inT[q - h.k];
+          run.outT[q] = h.far.outT[q - h.k];
+        }
+        hold = h.k;
+      }
+    }
     if (!run && !claimed(block) && tracksFor(block, false, true)) {
       // The line is clear but the platform track it leads to is taken.
       t.status = `Waiting for a platform track at ${world.stationAt(block.tiles[block.tiles.length - 1].x, block.tiles[block.tiles.length - 1].y)?.name ?? st.name}`;
@@ -596,22 +717,11 @@ export class TrainSystem {
         return;
       }
     }
-    const lanes = run;
-    // Book the block: the train's track on every tile up to the next station.
-    block.tiles.forEach((tile, k) => {
-      const i = world.idx(tile.x, tile.y);
-      if (k === 0 || this.stationTileIdx(i)) return;
-      for (const tr of new Set([lanes.inT[k], lanes.outT[k]])) {
-        if (k === block.tiles.length - 1 && tr !== lanes.inT[k]) continue;
-        const key = i * 8 + tr;
-        const held = this.booked.get(key);
-        if (held) held.push(t.id);
-        else this.booked.set(key, [t.id]);
-        t.booked.push([k, i * 8 + tr]);
-      }
-    });
     t.path = block;
     t.run = run;
+    t.hold = hold;
+    // Book the block: the train's track on every tile up to the next station, or up to the points it will wait at.
+    this.book(t, 0, hold ?? block.tiles.length - 1);
     t.sharing = sharing;
     t.via = block.length < path.length;
     t.headDist = 0;
@@ -663,7 +773,19 @@ export class TrainSystem {
     }
     const i = segmentAt(p, t.headDist);
     let target = this.segmentSpeed(t, i);
-    const remaining = p.length - t.headDist;
+    if (t.hold != null) {
+      // Coming up to the points it must wait at: ask for the line beyond, and stop if it isn't clear.
+      const left = p.cum[t.hold] - t.headDist;
+      if (left < 1.5) {
+        t.wait -= dt;
+        if (t.wait <= 0) this.tryOn(t);
+      }
+    }
+    const remaining = (t.hold != null ? p.cum[t.hold] : p.length) - t.headDist;
+    if (t.hold != null && remaining < 0.05) {
+      t.speed = 0;
+      return;
+    }
     if (remaining < 1.5) target = Math.min(target, Math.max(3, (target * remaining) / 1.5));
     t.speed = t.speed < target ? Math.min(target, t.speed + ACCEL * dt) : Math.max(target, t.speed - BRAKE * dt);
     t.headDist += t.speed * TILES_PER_KMH_DAY * dt;
@@ -689,6 +811,7 @@ export class TrainSystem {
     if (t.run) t.track = t.run.inT[p.tiles.length - 1];
     t.path = null;
     t.run = null;
+    t.hold = null;
     t.speed = 0;
     t.sharing = false;
     t.givingWay = false;
@@ -791,6 +914,31 @@ export class TrainSystem {
 }
 
 /** The start of a path, up to and including the first station it passes. */
+/** Can a train going in direction d wait on this square for the line beyond: does the line narrow, or another join it, on the next square? */
+export function waitingPoint(world: World, x: number, y: number, d: number): boolean {
+  const i = world.idx(x, y);
+  if (!(world.track[i] & (1 << d)) || world.stationId[i] || !world.inBounds(x + DX[d], y + DY[d])) return false;
+  const j = world.idx(x + DX[d], y + DY[d]);
+  if (!world.track[j]) return false;
+  if (Math.max(1, world.tracksAt(x + DX[d], y + DY[d])) < Math.max(1, world.lanes[i])) return true;
+  if (world.stationId[j]) return false;
+  let arms = 0;
+  for (let q = 0; q < 8; q++) if (world.track[j] & (1 << q)) arms++;
+  return arms >= 3;
+}
+
+/** Every place a train can wait at the points, for the signal posts. */
+export function waitingPoints(world: World): { x: number; y: number; d: number; n: number }[] {
+  const out: { x: number; y: number; d: number; n: number }[] = [];
+  for (let y = 0; y < world.h; y++)
+    for (let x = 0; x < world.w; x++) {
+      const i = world.idx(x, y);
+      if (!world.track[i] || world.stationId[i]) continue;
+      for (let d = 0; d < 8; d++) if (waitingPoint(world, x, y, d)) out.push({ x, y, d, n: Math.max(1, world.lanes[i]) });
+    }
+  return out;
+}
+
 export function firstBlock(world: World, p: Path): Path {
   for (let k = 1; k < p.tiles.length - 1; k++) {
     const tile = p.tiles[k];
